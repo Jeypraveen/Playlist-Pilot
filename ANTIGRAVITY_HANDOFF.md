@@ -22,5 +22,32 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
 
 ---
 
+## Stage A2 — Code Formatting (Completed)
+
+- **Date:** 2026-12-04
+- **Changes:** Ran `ruff format .` across the repo (`25 files reformatted, 8 files left unchanged`) and committed in its own formatting commit.
+- **Checks run:**
+  - `.\.venv\Scripts\ruff.exe format --check .`: **33 files already formatted**
+  - `.\.venv\Scripts\ruff.exe check .`: **All checks passed!**
+  - `.\.venv\Scripts\pytest.exe`: **60 passed in 6.34s**
+  - `.\.venv\Scripts\python.exe scripts/scan_secrets.py`: **No secrets found.**
+
+---
+
+## Stage A3 & Live API Verification — Audit Completed (Awaiting Approval)
+
+- **Date:** 2026-12-04
+- **Official Docs Checked:** Confirmed `gemini-3.5-flash-lite`, `gemini-embedding-2`, and `openai/gpt-oss-120b` match current Google GenAI and Groq documentation and SDK signatures.
+- **API Verification (`scripts/verify_api.py` & `API_VERIFICATION.md`):**
+  - `.env` confirmed ignored by `.gitignore` and untracked by Git.
+  - Direct checks: `gemini_chat` PASS (`2.40s`), `gemini_embeddings` PASS (`0.70s`), `groq_chat` PASS (`1.06s`).
+  - Live server chat: English PASS (`4` steps, `10` songs), Spanish PASS (`4` steps, `6` songs), Tamil FAIL (`type: nothing` due to `ops: Field required` + `seen_calls` termination), Groq fallback PASS (`3` steps, `10` songs).
+  - Startup `warm_embeddings`: hit `429 Too Many Requests` on batch 2 of 50 songs on cold DB.
+- **Audit Summary (Stopped for User Approval before A4):**
+  - Confirmed F1–F8 (F8 resolved in A2).
+  - Identified additional findings from code audit and live runs: Editor `ops: Field required` + `seen_calls` poisoning on failed calls (High), `sync_embeddings` back-to-back 429 on cold start (High), `_command` cross-playlist draft mismatch (High), Editor trapped when Supervisor misroutes search tasks (Medium), `httpx2` logger not suppressed in `main.py` (Low), `mood.split(",")` whitespace sensitivity and `named_in_message` partial-title protection gap (Medium/Low).
+
+---
+
 ## Next Stage
-- **A2:** Run `ruff format .` in its own commit and rerun tests. (Or clarify with user whether to proceed directly to A2 -> A3 or also prepare `scripts/verify_api.py` once fresh keys are placed in `.env`.)
+- **Wait for user approval** on Stage A3 findings and decisions on **F2** (multi-playlist support vs documented limit) and **F6** (adding `singers` column vs documented limit), then proceed to **Stage A4** fixes with tests.
