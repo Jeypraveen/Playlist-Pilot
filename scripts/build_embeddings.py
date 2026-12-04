@@ -2,6 +2,7 @@
 
 Commit that file so a wiped free host does not re-embed the catalog on every start.
 """
+
 import sys
 
 import _common  # noqa: F401

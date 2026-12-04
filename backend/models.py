@@ -1,4 +1,5 @@
 """Typed operations (the only way an agent can change a playlist) and API bodies."""
+
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
@@ -58,8 +59,19 @@ class ChangeLanguage(Strict):
 
 class Reorder(Strict):
     op: Literal["reorder"]
-    by: Literal["tempo_up", "tempo_down", "bass_down", "title", "artist", "language",
-                "shuffle", "reverse"] | None = None
+    by: (
+        Literal[
+            "tempo_up",
+            "tempo_down",
+            "bass_down",
+            "title",
+            "artist",
+            "language",
+            "shuffle",
+            "reverse",
+        ]
+        | None
+    ) = None
     song_id: SongId | None = None
     position: int | None = Field(None, ge=1, le=50)
 
@@ -85,8 +97,15 @@ class ReplaceSong(Strict):
 
 
 Operation = Annotated[
-    AddSongs | RemoveSongs | AdjustSound | ChangeLanguage | Reorder | Rename | SetLength
-    | RemoveDuplicates | ReplaceSong,
+    AddSongs
+    | RemoveSongs
+    | AdjustSound
+    | ChangeLanguage
+    | Reorder
+    | Rename
+    | SetLength
+    | RemoveDuplicates
+    | ReplaceSong,
     Field(discriminator="op"),
 ]
 

@@ -1,4 +1,5 @@
 """Fallback, bad input, limits, admin, database and secrets."""
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -51,23 +52,30 @@ def test_daily_ai_limit_message(client):
 
 
 def test_malformed_model_replies_end_cleanly(client):
-    client.llm.script({"oops": 1}, {"calls": "x"}, {"calls": [{"tool": "drop_table"}]},
-                      calls(call("editor", task="x")),
-                      calls(call("propose_changes", ops=[{"op": "explode"}])),
-                      {"calls": [None]})
+    client.llm.script(
+        {"oops": 1},
+        {"calls": "x"},
+        {"calls": [{"tool": "drop_table"}]},
+        calls(call("editor", task="x")),
+        calls(call("propose_changes", ops=[{"op": "explode"}])),
+        {"calls": [None]},
+    )
     result = client.chat("do something")
     assert result["type"] == "step_limit" and result["draft"] is None
 
 
-@pytest.mark.parametrize("body,status", [
-    ({"message": ""}, 422),
-    ({"message": "   "}, 422),
-    ({"message": "x" * 501}, 413),
-    ({"message": "hi", "playlist_id": -1}, 422),
-    ({"message": "hi", "playlist_id": 999}, 404),
-    ({"message": "hi", "extra": 1}, 422),
-    ({"message": "x" * 30_000}, 413),
-])
+@pytest.mark.parametrize(
+    "body,status",
+    [
+        ({"message": ""}, 422),
+        ({"message": "   "}, 422),
+        ({"message": "x" * 501}, 413),
+        ({"message": "hi", "playlist_id": -1}, 422),
+        ({"message": "hi", "playlist_id": 999}, 404),
+        ({"message": "hi", "extra": 1}, 422),
+        ({"message": "x" * 30_000}, 413),
+    ],
+)
 def test_bad_chat_input(client, body, status):
     assert client.post("/chat", body).status_code == status
 
@@ -84,19 +92,23 @@ def test_session_required(http):
 
 def test_cors_only_allows_configured_origin(http):
     def preflight(origin):
-        return http.options("/api/chat", headers={
-            "Origin": origin, "Access-Control-Request-Method": "POST"})
+        return http.options(
+            "/api/chat", headers={"Origin": origin, "Access-Control-Request-Method": "POST"}
+        )
 
     assert preflight("http://localhost:5500").headers["access-control-allow-origin"]
     assert "access-control-allow-origin" not in preflight("https://evil.example").headers
 
 
 def test_rate_limit_ignores_forged_forwarded_header(tmp_path, llm):
-    app = create_app(make_settings(tmp_path, requests_per_minute_per_ip=3), llm=llm,
-                     use_real_ai=False)
+    app = create_app(
+        make_settings(tmp_path, requests_per_minute_per_ip=3), llm=llm, use_real_ai=False
+    )
     with TestClient(app) as http:
-        codes = [http.post("/api/session", headers={"X-Forwarded-For": f"1.1.1.{n}"}).status_code
-                 for n in range(5)]
+        codes = [
+            http.post("/api/session", headers={"X-Forwarded-For": f"1.1.1.{n}"}).status_code
+            for n in range(5)
+        ]
     assert codes.count(429) >= 2
 
 
@@ -118,9 +130,17 @@ class FakeEmbedder:
 def test_admin_crud_and_embedding_refresh(tmp_path, llm):
     settings = make_settings(tmp_path, admin_api_key="test-admin")
     app = create_app(settings, llm=llm, embedder=FakeEmbedder(), use_real_ai=False)
-    song = {"title": "Test Song", "artist": "Test", "language": "english", "duration_sec": 100,
-            "mood": "happy", "tempo": "fast", "bass": "low", "vocals": "male",
-            "description": "first"}
+    song = {
+        "title": "Test Song",
+        "artist": "Test",
+        "language": "english",
+        "duration_sec": 100,
+        "mood": "happy",
+        "tempo": "fast",
+        "bass": "low",
+        "vocals": "male",
+        "description": "first",
+    }
     headers = {"X-Admin-Key": "test-admin"}
     with TestClient(app) as http:
         assert http.get("/api/admin/songs", headers={"X-Admin-Key": "bad"}).status_code == 401
@@ -151,8 +171,9 @@ def repo(tmp_path):
 
 def test_catalog_shape(repo):
     songs = repo.all_songs()
-    counts = {lang: sum(s["language"] == lang for s in songs)
-              for lang in ("english", "spanish", "tamil")}
+    counts = {
+        lang: sum(s["language"] == lang for s in songs) for lang in ("english", "spanish", "tamil")
+    }
     assert counts == {"english": 40, "spanish": 35, "tamil": 25}
     assert not any(s["verified"] for s in songs)
 
@@ -171,10 +192,15 @@ def test_search_is_parameterised(repo):
     assert len(repo.all_songs()) == 100
 
 
-@pytest.mark.parametrize("typo,title", [
-    ("blinding lites", "Blinding Lights"), ("despasito", "Despacito"),
-    ("vasigara", "Vaseegara"), ("kolaveri", "Why This Kolaveri Di"),
-])
+@pytest.mark.parametrize(
+    "typo,title",
+    [
+        ("blinding lites", "Blinding Lights"),
+        ("despasito", "Despacito"),
+        ("vasigara", "Vaseegara"),
+        ("kolaveri", "Why This Kolaveri Di"),
+    ],
+)
 def test_typo_tolerant_titles(repo, typo, title):
     result = Searcher(repo, None).search(SearchArgs(title=typo), Profile())
     assert result["songs"] and result["songs"][0]["title"] == title
@@ -210,8 +236,9 @@ def test_single_agent_baseline(repo, tmp_path):
 
 
 def test_secret_never_in_responses(tmp_path, llm):
-    settings = make_settings(tmp_path, gemini_api_key="FAKE-KEY-VALUE",
-                             admin_api_key="FAKE-ADMIN-VALUE")
+    settings = make_settings(
+        tmp_path, gemini_api_key="FAKE-KEY-VALUE", admin_api_key="FAKE-ADMIN-VALUE"
+    )
     app = create_app(settings, llm=llm, use_real_ai=False)
     with TestClient(app) as http:
         client = Client(http, llm)

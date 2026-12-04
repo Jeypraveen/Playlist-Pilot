@@ -1,4 +1,5 @@
 """Shared fixtures. No test needs a key or the network."""
+
 import json
 from pathlib import Path
 
@@ -45,20 +46,30 @@ def delegate(worker):
 
 
 def found_ids(data) -> list[int]:
-    return [s["id"] for o in data["observations"] if o["tool"] == "search_catalog"
-            for s in o["result"]["songs"]]
+    return [
+        s["id"]
+        for o in data["observations"]
+        if o["tool"] == "search_catalog"
+        for s in o["result"]["songs"]
+    ]
 
 
 def propose_found(count=5, name="Mix", new=True, languages=(), extra_ops=(), **choice):
     """An Editor reply that adds songs the Curator actually found."""
+
     def build(data):
         ops = [{"op": "rename", "name": name}] if new else []
-        ops.append({"op": "add_songs",
-                    "songs": [{"song_id": i, **choice} for i in found_ids(data)[:count]]})
+        ops.append(
+            {
+                "op": "add_songs",
+                "songs": [{"song_id": i, **choice} for i in found_ids(data)[:count]],
+            }
+        )
         ops.append({"op": "set_length", "count": count})
         brief = {"languages": list(languages), "moods": [], "description": ""}
-        return calls(call("propose_changes", ops=ops + list(extra_ops), new_playlist=new,
-                          brief=brief))
+        return calls(
+            call("propose_changes", ops=ops + list(extra_ops), new_playlist=new, brief=brief)
+        )
 
     return build
 
@@ -69,8 +80,11 @@ def propose(*ops):
 
 def make_settings(tmp_path, **overrides) -> Settings:
     values = {
-        "database_path": str(tmp_path / "test.db"), "gemini_api_key": None, "groq_api_key": None,
-        "admin_api_key": None, "requests_per_minute_per_ip": 10_000,
+        "database_path": str(tmp_path / "test.db"),
+        "gemini_api_key": None,
+        "groq_api_key": None,
+        "admin_api_key": None,
+        "requests_per_minute_per_ip": 10_000,
         "chats_per_day_per_ip": 10_000,
     }
     return Settings(_env_file=None, **{**values, **overrides})
@@ -105,9 +119,11 @@ class Client:
         return self.post("/draft/approve", {"confirm_destructive": confirm})
 
     def make_playlist(self, count=5, language="english", message="make an upbeat mix"):
-        self.llm.script(delegate("curator"),
-                        calls(call("search_catalog", languages=[language], limit=count)),
-                        propose_found(count, languages=[language]))
+        self.llm.script(
+            delegate("curator"),
+            calls(call("search_catalog", languages=[language], limit=count)),
+            propose_found(count, languages=[language]),
+        )
         assert self.chat(message)["type"] == "create"
         return self.approve().json()
 

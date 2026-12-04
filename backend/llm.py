@@ -1,4 +1,5 @@
 """LLM and embedding providers. Keys never appear in logs or error messages."""
+
 import json
 import logging
 from collections.abc import Callable
@@ -92,7 +93,9 @@ class FallbackLLM:
     """Try each provider with retries, in order. `before_call` enforces the global cap."""
 
     def __init__(
-        self, providers: list[Provider], retries: int = 1,
+        self,
+        providers: list[Provider],
+        retries: int = 1,
         before_call: Callable[[], None] | None = None,
     ):
         self.providers = providers
@@ -110,8 +113,9 @@ class FallbackLLM:
                     self.used.append(provider.name)
                     return data
                 except Exception as exc:  # SDK errors vary; log the type only.
-                    log.warning("%s attempt %d failed: %s", provider.name, attempt + 1,
-                                type(exc).__name__)
+                    log.warning(
+                        "%s attempt %d failed: %s", provider.name, attempt + 1, type(exc).__name__
+                    )
         raise LLMError("No AI provider returned a usable answer.")
 
 

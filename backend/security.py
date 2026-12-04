@@ -1,4 +1,5 @@
 """Rate limits, payload limits and admin authentication."""
+
 import hashlib
 import hmac
 import time
@@ -15,8 +16,9 @@ from .services import AppError
 def client_key(request: Request, settings: Settings) -> str:
     """Hashed client IP. X-Forwarded-For is only read behind a declared proxy."""
     ip = request.client.host if request.client else "unknown"
-    forwarded = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",")
-                 if p.strip()]
+    forwarded = [
+        p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()
+    ]
     hops = settings.trusted_proxy_hops
     if hops and len(forwarded) >= hops:
         ip = forwarded[-hops]  # entries further left can be forged by the client
@@ -65,7 +67,8 @@ class BodyLimitMiddleware:
             if len(body) > self.max_bytes:
                 response = JSONResponse(
                     {"error": {"code": "payload_too_large", "message": "Request is too large."}},
-                    status_code=413)
+                    status_code=413,
+                )
                 return await response(scope, receive, send)
         delivered = False
 

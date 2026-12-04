@@ -1,4 +1,5 @@
 """SQLite connection, transactions, migrations and seeding."""
+
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager

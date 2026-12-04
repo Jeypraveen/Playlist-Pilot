@@ -1,4 +1,5 @@
 """Create the database and seed the catalog. Safe to rerun."""
+
 import _common  # noqa: F401
 
 from backend import db

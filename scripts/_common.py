@@ -1,4 +1,5 @@
 """Make `backend` importable when a script is run directly."""
+
 import sys
 from pathlib import Path
 

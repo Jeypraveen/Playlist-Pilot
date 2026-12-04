@@ -1,7 +1,8 @@
 """Run the labelled messages against the real models (uses your quota).
 
-    python scripts/evaluate.py --mode both --delay 8
+python scripts/evaluate.py --mode both --delay 8
 """
+
 import argparse
 import json
 import shutil
@@ -23,12 +24,36 @@ from backend.services import PlaylistService
 
 CASES = _common.ROOT / "data" / "eval_cases.json"
 SETUPS = {
-    "english": ["Blinding Lights", "Levitating", "Perfect", "Bad Guy", "Someone Like You",
-                "Dreams", "Billie Jean", "Ocean Eyes"],
-    "spanish": ["Provenza", "Antología", "Gasolina", "Amorfoda", "Corazón Partío",
-                "Suavemente", "Eres", "Rayando el Sol"],
-    "tamil": ["Vaseegara", "Munbe Vaa", "Hosanna", "Mustafa Mustafa", "Snehidhane",
-              "Pachai Nirame", "Urvasi Urvasi", "Kadhaippoma"],
+    "english": [
+        "Blinding Lights",
+        "Levitating",
+        "Perfect",
+        "Bad Guy",
+        "Someone Like You",
+        "Dreams",
+        "Billie Jean",
+        "Ocean Eyes",
+    ],
+    "spanish": [
+        "Provenza",
+        "Antología",
+        "Gasolina",
+        "Amorfoda",
+        "Corazón Partío",
+        "Suavemente",
+        "Eres",
+        "Rayando el Sol",
+    ],
+    "tamil": [
+        "Vaseegara",
+        "Munbe Vaa",
+        "Hosanna",
+        "Mustafa Mustafa",
+        "Snehidhane",
+        "Pachai Nirame",
+        "Urvasi Urvasi",
+        "Kadhaippoma",
+    ],
 }
 SETUPS["duplicates"] = SETUPS["english"][:5] + SETUPS["english"][:2]
 SETUPS["history"] = SETUPS["english"]
@@ -39,12 +64,14 @@ def build_playlist(service: PlaylistService, setup: str) -> int | None:
     if setup == "none":
         return None
     by_title = {s["title"]: s["id"] for s in service.songs.values()}
-    items = [{"song_id": by_title[t], "added_by": "mood", "reason": "setup"}
-             for t in SETUPS[setup]]
+    items = [{"song_id": by_title[t], "added_by": "mood", "reason": "setup"} for t in SETUPS[setup]]
     playlist_id = service.create_playlist("Setup")["id"]
     languages = [setup] if setup in ("english", "spanish", "tamil") else []
-    state = {**empty_state("Setup"), "items": items,
-             "brief": {"languages": languages, "moods": [], "description": ""}}
+    state = {
+        **empty_state("Setup"),
+        "items": items,
+        "brief": {"languages": languages, "moods": [], "description": ""},
+    }
     with service.repo.transaction():
         service._commit(playlist_id, state, "Setup")
         if setup == "history":
@@ -53,8 +80,10 @@ def build_playlist(service: PlaylistService, setup: str) -> int | None:
 
 
 def snapshot(service: PlaylistService) -> list:
-    return [(p["id"], p["name"], p["current_version"], service.repo.items(p["id"]))
-            for p in service.repo.list_playlists(service.sid)]
+    return [
+        (p["id"], p["name"], p["current_version"], service.repo.items(p["id"]))
+        for p in service.repo.list_playlists(service.sid)
+    ]
 
 
 def route_of(result: dict, expected: str) -> str:
@@ -115,8 +144,7 @@ def run_case(case: dict, llm, embedder, settings, template: str, mode: str) -> d
         try:
             repo = Repository(conn)
             sid = repo.create_session("eval")
-            service = PlaylistService(
-                repo, Searcher(repo, embedder), settings, sid, llm)
+            service = PlaylistService(repo, Searcher(repo, embedder), settings, sid, llm)
             playlist_id = build_playlist(service, case["setup"])
             before = snapshot(service)
             started = time.perf_counter()
@@ -125,14 +153,21 @@ def run_case(case: dict, llm, embedder, settings, template: str, mode: str) -> d
             failed = check(case, result, before, service.songs)
             added = result["draft"]["diff"]["added"] if result["draft"] else []
             return {
-                "id": case["id"], "language": case["language"], "message": case["message"],
-                "expected": case["expect"]["route"], "type": result["type"],
-                "routed": "route" not in failed, "completed": not failed, "failed": failed,
+                "id": case["id"],
+                "language": case["language"],
+                "message": case["message"],
+                "expected": case["expect"]["route"],
+                "type": result["type"],
+                "routed": "route" not in failed,
+                "completed": not failed,
+                "failed": failed,
                 "multi_task": len(case["expect"].get("ops", [])) > 1,
                 "unknown_added": len(added) if case["expect"].get("unknown") else 0,
                 "unapproved_change": snapshot(service) != before,
                 "error": result["type"] == "error",
-                "steps": result["steps"], "seconds": round(seconds, 2), "log": result["log"],
+                "steps": result["steps"],
+                "seconds": round(seconds, 2),
+                "log": result["log"],
             }
         finally:
             conn.close()
@@ -146,13 +181,16 @@ def percent(rows: list[dict], key: str) -> str:
 
 
 def summarise(rows: list[dict]) -> dict:
-    groups = {"all": rows, **{lang: [r for r in rows if r["language"] == lang]
-                              for lang in ("en", "es", "ta")}}
+    groups = {
+        "all": rows,
+        **{lang: [r for r in rows if r["language"] == lang] for lang in ("en", "es", "ta")},
+    }
     return {
         "routing": {k: percent(v, "routed") for k, v in groups.items()},
         "completion": {k: percent(v, "completed") for k, v in groups.items()},
         "multi_task_completion": {
-            k: percent([r for r in v if r["multi_task"]], "completed") for k, v in groups.items()},
+            k: percent([r for r in v if r["multi_task"]], "completed") for k, v in groups.items()
+        },
         "unknown_songs_added": sum(r["unknown_added"] for r in rows),
         "unapproved_changes": sum(r["unapproved_change"] for r in rows),
         "ai_errors": sum(r["error"] for r in rows),
@@ -202,14 +240,18 @@ def main() -> None:
             report = {
                 "mode": mode,
                 "run_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "models": {"gemini": settings.gemini_model, "groq": settings.groq_model,
-                           "embeddings": embeddings},
+                "models": {
+                    "gemini": settings.gemini_model,
+                    "groq": settings.groq_model,
+                    "embeddings": embeddings,
+                },
                 "calls_by_provider": {p: llm.used.count(p) for p in set(llm.used)},
                 "summary": summarise(rows),
                 "cases": rows,
             }
             (out / f"eval_{mode}.json").write_text(
-                json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+                json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
             print(json.dumps(report["summary"], indent=2))
 
 

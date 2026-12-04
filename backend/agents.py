@@ -3,6 +3,7 @@
 Every LLM decision is one ReAct step (reason, act, observe) from one shared budget.
 Tools only read or build an in-memory proposal; nothing here saves to the database.
 """
+
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -133,9 +134,10 @@ def playlist_view(run: Run) -> dict:
     return {
         "name": run.working["name"],
         "brief": run.working["brief"],
-        "songs": [{**song_brief(songs[i["song_id"]]), "position": n,
-                   "added_by": i["added_by"]}
-                  for n, i in enumerate(run.working["items"], 1)],
+        "songs": [
+            {**song_brief(songs[i["song_id"]]), "position": n, "added_by": i["added_by"]}
+            for n, i in enumerate(run.working["items"], 1)
+        ],
     }
 
 
@@ -145,9 +147,11 @@ def context(run: Run) -> str:
         "message": run.message,
         "task_from_supervisor": run.task,
         "playlist": playlist_view(run) if run.working["items"] else None,
-        "profile": {"preferred_languages": profile.preferred_languages,
-                    "liked_artists": sorted(profile.liked_artists),
-                    "blocked_artists": sorted(profile.blocked_artists)},
+        "profile": {
+            "preferred_languages": profile.preferred_languages,
+            "liked_artists": sorted(profile.liked_artists),
+            "blocked_artists": sorted(profile.blocked_artists),
+        },
         "recent_chat": run.history,
         "pending_question": run.pending_question,
         "observations": run.observations[-8:],
@@ -173,12 +177,15 @@ def search_catalog(run: Run, args: dict) -> tuple[str, str]:
     if result["not_found"]:
         run.not_found.append(result["not_found"])
     run.relaxed += [r for r in result["relaxed"] if r not in run.relaxed]
-    run.observe("search_catalog", {
-        "request": parsed.model_dump(exclude_defaults=True),
-        "songs": [song_brief(s) for s in result["songs"]],
-        "loosened_filters": result["relaxed"],
-        "not_found": result["not_found"],
-    })
+    run.observe(
+        "search_catalog",
+        {
+            "request": parsed.model_dump(exclude_defaults=True),
+            "songs": [song_brief(s) for s in result["songs"]],
+            "loosened_filters": result["relaxed"],
+            "not_found": result["not_found"],
+        },
+    )
     summary = f"{len(result['songs'])} song(s)"
     if result["relaxed"]:
         summary += f"; loosened {', '.join(result['relaxed'])}"
@@ -193,7 +200,8 @@ def similar_songs(run: Run, args: dict) -> tuple[str, str]:
     if not song:
         raise OperationError("unknown song_id")
     songs = run.ops.searcher.similar(
-        song, run.ops.profile, parsed.limit, run.working["brief"]["languages"])
+        song, run.ops.profile, parsed.limit, run.working["brief"]["languages"]
+    )
     run.ops.seen_ids |= {s["id"] for s in songs}
     run.observe("similar_songs", {"to": song["title"], "songs": [song_brief(s) for s in songs]})
     return "searched", f"{len(songs)} similar song(s)"
@@ -214,9 +222,13 @@ def propose_changes(run: Run, args: dict) -> tuple[str, str]:
     elif parsed.brief and parsed.brief.description:
         start["brief"]["description"] = parsed.brief.description
     new = apply_operations(start, parsed.ops, run.ops)
-    if is_new and new["items"] and len(new["items"]) < run.ops.default_size \
-            and not any(op.op == "set_length" for op in parsed.ops) \
-            and not any(i["added_by"] == "user" for i in new["items"]):
+    if (
+        is_new
+        and new["items"]
+        and len(new["items"]) < run.ops.default_size
+        and not any(op.op == "set_length" for op in parsed.ops)
+        and not any(i["added_by"] == "user" for i in new["items"])
+    ):
         fill = m.SetLength(op="set_length", count=run.ops.default_size)
         notes = list(run.ops.notes)
         new = apply_operations(new, [fill], run.ops)
@@ -226,8 +238,9 @@ def propose_changes(run: Run, args: dict) -> tuple[str, str]:
     run.op_names = [op.op for op in parsed.ops]
     compare = empty_state() if is_new else (run.base or empty_state())
     change = diff(compare, new, run.ops.songs)
-    return "proposed", (f"preview: +{len(change['added'])} -{len(change['removed'])}, "
-                        f"{change['count'][1]} song(s)")
+    return "proposed", (
+        f"preview: +{len(change['added'])} -{len(change['removed'])}, {change['count'][1]} song(s)"
+    )
 
 
 def ask_user(run: Run, args: dict) -> tuple[str, str]:
@@ -251,9 +264,13 @@ def refuse(run: Run, args: dict) -> tuple[str, str]:
 
 
 TOOLS: dict[str, Callable[[Run, dict], tuple[str, str]]] = {
-    "search_catalog": search_catalog, "similar_songs": similar_songs,
-    "get_playlist": get_playlist, "propose_changes": propose_changes,
-    "ask_user": ask_user, "undo_preview": undo_preview, "refuse": refuse,
+    "search_catalog": search_catalog,
+    "similar_songs": similar_songs,
+    "get_playlist": get_playlist,
+    "propose_changes": propose_changes,
+    "ask_user": ask_user,
+    "undo_preview": undo_preview,
+    "refuse": refuse,
 }
 TERMINAL = {"asked": "question", "refused": "refusal", "undo": "undo", "proposed": "proposal"}
 WORKERS = ("curator", "editor")
@@ -267,10 +284,12 @@ PROMPTS = {
     "supervisor": SUPERVISOR_TOOLS,
     "curator": CURATOR_TOOLS,
     "editor": EDITOR_TOOLS,
-    "solo": ("You work alone and have every tool: search_catalog, similar_songs, get_playlist, "
-             "propose_changes, undo_preview, ask_user, refuse.\n"
-             f"{CURATOR_TOOLS}\n{EDITOR_TOOLS}\n- refuse {{}}: not a music playlist task or a "
-             'lyrics request.\nAlso add "reply_language": "en"|"es"|"ta".'),
+    "solo": (
+        "You work alone and have every tool: search_catalog, similar_songs, get_playlist, "
+        "propose_changes, undo_preview, ask_user, refuse.\n"
+        f"{CURATOR_TOOLS}\n{EDITOR_TOOLS}\n- refuse {{}}: not a music playlist task or a "
+        'lyrics request.\nAlso add "reply_language": "en"|"es"|"ta".'
+    ),
 }
 
 
@@ -318,8 +337,9 @@ def step(run: Run, agent: str) -> str:
         try:
             kind, summary = TOOLS[name](run, args)
         except ValidationError as exc:
-            error = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}"
-                              for e in exc.errors()[:3])
+            error = "; ".join(
+                f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:3]
+            )
             kind, summary = "error", f"invalid arguments: {error}"
         except OperationError as exc:
             kind, summary = "error", str(exc)
@@ -362,12 +382,29 @@ def run_agents(run: Run, mode: str = "multi") -> Run:
 
 
 def new_run(
-    llm: LLM, searcher, sid: int, message: str, base: dict | None, working: dict | None,
-    settings, **extra,
+    llm: LLM,
+    searcher,
+    sid: int,
+    message: str,
+    base: dict | None,
+    working: dict | None,
+    settings,
+    **extra,
 ) -> Run:
     ops = OperationContext(
-        searcher=searcher, profile=load_profile(searcher.repo, sid), message=message,
-        default_size=settings.default_playlist_size, max_size=settings.max_playlist_size)
-    return Run(llm=llm, ops=ops, message=message, base=base,
-               working=working or base or empty_state(), bot_name=settings.bot_name,
-               max_steps=settings.max_agent_steps, **extra)
+        searcher=searcher,
+        profile=load_profile(searcher.repo, sid),
+        message=message,
+        default_size=settings.default_playlist_size,
+        max_size=settings.max_playlist_size,
+    )
+    return Run(
+        llm=llm,
+        ops=ops,
+        message=message,
+        base=base,
+        working=working or base or empty_state(),
+        bot_name=settings.bot_name,
+        max_steps=settings.max_agent_steps,
+        **extra,
+    )

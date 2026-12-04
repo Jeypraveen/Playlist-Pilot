@@ -1,4 +1,5 @@
 """Catalog search: SQL filters, RapidFuzz names, embeddings (NumPy), profile effects."""
+
 import hashlib
 import logging
 import re
@@ -76,9 +77,11 @@ def load_profile(repo: Repository, sid: int) -> Profile:
 
 
 def document_text(song: dict) -> str:
-    body = (f"{song['artist']}. {song['language']} song. Mood: {song['mood']}. "
-            f"Tempo: {song['tempo']}. Bass: {song['bass']}. Vocals: {song['vocals']}. "
-            f"{song['description']}")
+    body = (
+        f"{song['artist']}. {song['language']} song. Mood: {song['mood']}. "
+        f"Tempo: {song['tempo']}. Bass: {song['bass']}. Vocals: {song['vocals']}. "
+        f"{song['description']}"
+    )
     return f"title: {song['title']} | text: {body}"
 
 
@@ -99,7 +102,7 @@ def sync_embeddings(
     keys = repo.embedding_keys()
     stale = [s for s in repo.all_songs() if keys[s["id"]] != embedding_key(embedder.model_id, s)]
     for start in range(0, len(stale), 50):
-        batch = stale[start:start + 50]
+        batch = stale[start : start + 50]
         if before_call:
             before_call()
         vectors = embedder.embed([document_text(s) for s in batch])
@@ -107,14 +110,17 @@ def sync_embeddings(
             raise ValueError("embedding count mismatch")
         with repo.transaction():
             for song, vector in zip(batch, vectors, strict=True):
-                repo.set_embedding(song["id"], to_blob(vector),
-                                   embedding_key(embedder.model_id, song))
+                repo.set_embedding(
+                    song["id"], to_blob(vector), embedding_key(embedder.model_id, song)
+                )
     return len(stale)
 
 
 class Searcher:
     def __init__(
-        self, repo: Repository, embedder: Embedder | None,
+        self,
+        repo: Repository,
+        embedder: Embedder | None,
         before_call: Callable[[], None] | None = None,
     ):
         self.repo = repo
@@ -124,8 +130,10 @@ class Searcher:
 
     def vectors(self) -> dict[int, np.ndarray]:
         if self._vectors is None:
-            self._vectors = {sid: np.frombuffer(blob, dtype=np.float32)
-                             for sid, blob, _ in self.repo.song_embeddings()}
+            self._vectors = {
+                sid: np.frombuffer(blob, dtype=np.float32)
+                for sid, blob, _ in self.repo.song_embeddings()
+            }
         return self._vectors
 
     def _query_vector(self, query: str) -> np.ndarray | None:
@@ -151,24 +159,29 @@ class Searcher:
         vector = self._query_vector(query)
         if vector is not None:
             known = self.vectors()
-            return {s["id"]: float(known[s["id"]] @ vector)
-                    for s in songs
-                    if s["id"] in known and known[s["id"]].shape == vector.shape}
+            return {
+                s["id"]: float(known[s["id"]] @ vector)
+                for s in songs
+                if s["id"] in known and known[s["id"]].shape == vector.shape
+            }
         words = {w for w in utils.default_process(query).split() if len(w) > 2}
         scores = {}
         for song in songs:
             text = utils.default_process(
-                f"{song['mood']} {song['tempo']} {song['bass']} bass {song['description']}")
+                f"{song['mood']} {song['tempo']} {song['bass']} bass {song['description']}"
+            )
             scores[song["id"]] = len(words & set(text.split())) / max(len(words), 1)
         return scores
 
     def rank(
-        self, songs: list[dict], profile: Profile, query: str = "",
+        self,
+        songs: list[dict],
+        profile: Profile,
+        query: str = "",
         moods: list[str] | None = None,
     ) -> list[dict]:
         """Drop blocked/wrong songs and order the rest. Deterministic."""
-        allowed = [s for s in songs
-                   if not profile.blocks(s) and s["id"] not in profile.wrong_ids]
+        allowed = [s for s in songs if not profile.blocks(s) and s["id"] not in profile.wrong_ids]
         relevance = self._relevance(allowed, query)
         wanted = {m.lower() for m in moods or []}
 
@@ -191,8 +204,7 @@ class Searcher:
         """Name lookups are strict. Descriptive searches relax soft filters, never language."""
         if args.title or args.artist:
             return self._search_by_name(args, profile)
-        filters = {"mood": args.mood, "vocals": args.vocals,
-                   "tempo": args.tempo, "bass": args.bass}
+        filters = {"mood": args.mood, "vocals": args.vocals, "tempo": args.tempo, "bass": args.bass}
         relaxed: list[str] = []
         found: list[dict] = []
         query = " ".join(filter(None, [args.query, args.mood]))
@@ -203,17 +215,26 @@ class Searcher:
                 filters[drop] = None
                 relaxed.append(drop)
             rows = self.repo.filter_songs(
-                args.languages, filters["tempo"], filters["bass"], filters["vocals"])
+                args.languages, filters["tempo"], filters["bass"], filters["vocals"]
+            )
             if filters["mood"]:
                 rows = [r for r in rows if filters["mood"].lower() in r["mood"].split(",")]
             have = {s["id"] for s in found} | set(exclude)
-            found += self.rank([r for r in rows if r["id"] not in have], profile, query,
-                               [args.mood] if args.mood else None)
+            found += self.rank(
+                [r for r in rows if r["id"] not in have],
+                profile,
+                query,
+                [args.mood] if args.mood else None,
+            )
             if len(found) >= args.limit:
                 break
-        songs = found[:args.limit]
-        return {"songs": songs, "relaxed": relaxed, "shortfall": args.limit - len(songs),
-                "not_found": None}
+        songs = found[: args.limit]
+        return {
+            "songs": songs,
+            "relaxed": relaxed,
+            "shortfall": args.limit - len(songs),
+            "not_found": None,
+        }
 
     def _search_by_name(self, args: SearchArgs, profile: Profile) -> dict:
         rows = self.repo.filter_songs(args.languages)
@@ -237,14 +258,21 @@ class Searcher:
         if not args.title:  # artist browsing respects blocks and taste
             songs = self.rank(songs, profile)
         missing = None if songs else " - ".join(filter(None, [args.title, args.artist]))
-        return {"songs": songs[:args.limit], "relaxed": [], "shortfall": 0, "not_found": missing}
+        return {"songs": songs[: args.limit], "relaxed": [], "shortfall": 0, "not_found": missing}
 
     def similar(
-        self, song: dict, profile: Profile, limit: int, languages: list[str],
+        self,
+        song: dict,
+        profile: Profile,
+        limit: int,
+        languages: list[str],
         exclude: set[int] = frozenset(),
     ) -> list[dict]:
-        rows = [r for r in self.repo.filter_songs(languages or [song["language"]])
-                if r["id"] != song["id"] and r["id"] not in exclude]
+        rows = [
+            r
+            for r in self.repo.filter_songs(languages or [song["language"]])
+            if r["id"] != song["id"] and r["id"] not in exclude
+        ]
         known = self.vectors()
         moods = set(song["mood"].split(","))
         ordered = self.rank(rows, profile)

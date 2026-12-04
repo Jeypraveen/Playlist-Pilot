@@ -1,4 +1,5 @@
 """Use cases. This is the only place that turns an approved proposal into saved data."""
+
 from . import messages
 from .agents import new_run, run_agents
 from .config import Settings
@@ -21,11 +22,20 @@ def not_found(what: str) -> AppError:
 
 class PlaylistService:
     def __init__(
-        self, repo: Repository, searcher: Searcher, settings: Settings, sid: int,
+        self,
+        repo: Repository,
+        searcher: Searcher,
+        settings: Settings,
+        sid: int,
         llm: LLM | None = None,
     ):
         self.repo, self.searcher, self.settings, self.sid, self.llm = (
-            repo, searcher, settings, sid, llm)
+            repo,
+            searcher,
+            settings,
+            sid,
+            llm,
+        )
         self._songs: dict[int, dict] | None = None
 
     # --- helpers ----------------------------------------------------------
@@ -49,16 +59,24 @@ class PlaylistService:
         return {
             "name": playlist["name"],
             "brief": {**empty_state()["brief"], **playlist["brief"]},
-            "items": [{k: i[k] for k in ("song_id", "added_by", "reason")}
-                      for i in self.repo.items(playlist["id"])],
+            "items": [
+                {k: i[k] for k in ("song_id", "added_by", "reason")}
+                for i in self.repo.items(playlist["id"])
+            ],
         }
 
     def _items_view(self, items: list[dict]) -> list[dict]:
         keys = ("title", "artist", "language", "duration_sec", "mood", "tempo", "bass", "verified")
-        return [{"item_id": i.get("item_id"), "song_id": i["song_id"],
-                 "added_by": i["added_by"], "reason": i["reason"],
-                 **{k: self.songs[i["song_id"]][k] for k in keys}}
-                for i in items]
+        return [
+            {
+                "item_id": i.get("item_id"),
+                "song_id": i["song_id"],
+                "added_by": i["added_by"],
+                "reason": i["reason"],
+                **{k: self.songs[i["song_id"]][k] for k in keys},
+            }
+            for i in items
+        ]
 
     def playlist_view(self, playlist_id: int) -> dict:
         playlist = self._owned(playlist_id)
@@ -83,27 +101,43 @@ class PlaylistService:
         state = self._prune(draft["state"])
         change = diff(base, state, self.songs)
         for key in ("added", "removed", "protected_removals"):
-            change[key] = [{"song_id": i, "title": self.songs[i]["title"],
-                            "artist": self.songs[i]["artist"]} for i in change[key]]
-        return {"playlist_id": draft["playlist_id"], "kind": draft["kind"],
-                "name": state["name"], "items": self._items_view(state["items"]),
-                "diff": change, "notes": draft["notes"]}
+            change[key] = [
+                {"song_id": i, "title": self.songs[i]["title"], "artist": self.songs[i]["artist"]}
+                for i in change[key]
+            ]
+        return {
+            "playlist_id": draft["playlist_id"],
+            "kind": draft["kind"],
+            "name": state["name"],
+            "items": self._items_view(state["items"]),
+            "diff": change,
+            "notes": draft["notes"],
+        }
 
     # --- saving -----------------------------------------------------------
     def _commit(self, playlist_id: int, state: dict, summary: str) -> None:
         """Write a new version. Call inside a transaction."""
         playlist = self._owned(playlist_id)
         number = self.repo.add_version(
-            playlist_id, playlist["current_version"], summary, state,
-            self.settings.max_versions_per_playlist)
+            playlist_id,
+            playlist["current_version"],
+            summary,
+            state,
+            self.settings.max_versions_per_playlist,
+        )
         self.repo.write_state(playlist_id, state, number)
 
     def _create(self, name: str, brief: dict) -> int:
         if len(self.repo.list_playlists(self.sid)) >= self.settings.max_playlists_per_session:
             raise AppError(409, "playlist_limit", "Playlist limit reached. Delete one first.")
         playlist_id = self.repo.create_playlist(self.sid, name, brief)
-        self.repo.add_version(playlist_id, None, "Created", {**empty_state(name), "brief": brief},
-                              self.settings.max_versions_per_playlist)
+        self.repo.add_version(
+            playlist_id,
+            None,
+            "Created",
+            {**empty_state(name), "brief": brief},
+            self.settings.max_versions_per_playlist,
+        )
         return playlist_id
 
     def approve(self, confirm_destructive: bool) -> dict:
@@ -116,33 +150,44 @@ class PlaylistService:
             if playlist_id:
                 playlist = self._owned(playlist_id)
                 if playlist["current_version"] != draft["base_version"]:
-                    raise AppError(409, "stale_draft",
-                                   "The playlist changed since this preview. Ask again.")
+                    raise AppError(
+                        409, "stale_draft", "The playlist changed since this preview. Ask again."
+                    )
                 base = self._state(playlist)
             else:
                 base = empty_state()
             change = diff(base, state, self.songs)
             if change["needs_confirmation"] and not confirm_destructive:
-                raise AppError(409, "confirmation_required", messages.say("en", "confirm"), {
-                    "protected_removals": [self.songs[i]["title"]
-                                           for i in change["protected_removals"]],
-                    "removed_count": len(change["removed"]),
-                })
+                raise AppError(
+                    409,
+                    "confirmation_required",
+                    messages.say("en", "confirm"),
+                    {
+                        "protected_removals": [
+                            self.songs[i]["title"] for i in change["protected_removals"]
+                        ],
+                        "removed_count": len(change["removed"]),
+                    },
+                )
             if draft["kind"] == "undo":
                 self._restore_parent(playlist_id, state)
             else:
                 if not playlist_id:
                     playlist_id = self._create(state["name"], state["brief"])
-                self._commit(playlist_id, state,
-                             f"+{len(change['added'])} -{len(change['removed'])}")
+                self._commit(
+                    playlist_id, state, f"+{len(change['added'])} -{len(change['removed'])}"
+                )
             self.repo.delete_draft(self.sid)
         return self.playlist_view(playlist_id)
 
     def _parent_version(self, playlist_id: int) -> dict:
         playlist = self._owned(playlist_id)
         current = self.repo.version(playlist_id, playlist["current_version"])
-        parent = current and current["parent_no"] and self.repo.version(
-            playlist_id, current["parent_no"])
+        parent = (
+            current
+            and current["parent_no"]
+            and self.repo.version(playlist_id, current["parent_no"])
+        )
         if not parent:
             raise AppError(409, "nothing_to_undo", messages.say("en", "nothing_to_undo"))
         return parent
@@ -157,10 +202,16 @@ class PlaylistService:
             state = self._prune(self._parent_version(playlist_id)["state"])
             change = diff(self._state(self._owned(playlist_id)), state, self.songs)
             if change["protected_removals"] and not confirm_destructive:
-                raise AppError(409, "confirmation_required",
-                               "Undo would remove songs you added. Confirm to continue.",
-                               {"protected_removals": [
-                                   self.songs[i]["title"] for i in change["protected_removals"]]})
+                raise AppError(
+                    409,
+                    "confirmation_required",
+                    "Undo would remove songs you added. Confirm to continue.",
+                    {
+                        "protected_removals": [
+                            self.songs[i]["title"] for i in change["protected_removals"]
+                        ]
+                    },
+                )
             self._restore_parent(playlist_id, state)
             self.repo.delete_draft(self.sid)
         return self.playlist_view(playlist_id)
@@ -225,8 +276,11 @@ class PlaylistService:
         if not message:
             raise AppError(422, "empty_message", "Type a message first.")
         if len(message) > self.settings.max_message_chars:
-            raise AppError(413, "message_too_long",
-                           f"Keep messages under {self.settings.max_message_chars} characters.")
+            raise AppError(
+                413,
+                "message_too_long",
+                f"Keep messages under {self.settings.max_message_chars} characters.",
+            )
         playlist = self._owned(playlist_id) if playlist_id else None
         language = messages.detect_language(message)
         command = messages.command_for(message)
@@ -242,10 +296,16 @@ class PlaylistService:
             return self._reply(message, messages.say(language, "ai_down"), "error")
         pending = self.repo.pending_question(self.sid)
         run = new_run(
-            self.llm, self.searcher, self.sid, message, base, working, self.settings,
+            self.llm,
+            self.searcher,
+            self.sid,
+            message,
+            base,
+            working,
+            self.settings,
             history=self.repo.recent_messages(self.sid),
-            pending_question=pending and {"earlier_message": pending["original_message"],
-                                          "you_asked": pending["question"]},
+            pending_question=pending
+            and {"earlier_message": pending["original_message"], "you_asked": pending["question"]},
             can_undo=bool(playlist_id and self.playlist_view(playlist_id)["can_undo"]),
         )
         if pending:
@@ -267,8 +327,9 @@ class PlaylistService:
     ) -> dict:
         extra = []
         if run.not_found:
-            extra.append(messages.say(language, "not_found",
-                                      items=", ".join(dict.fromkeys(run.not_found))))
+            extra.append(
+                messages.say(language, "not_found", items=", ".join(dict.fromkeys(run.not_found)))
+            )
         if run.relaxed:
             extra.append(messages.say(language, "relaxed", items=", ".join(run.relaxed)))
 
@@ -301,12 +362,22 @@ class PlaylistService:
             extra.extend(notes)
             return reply(messages.say(language, "no_change"), "nothing")
         self.repo.save_draft(
-            self.sid, target["id"] if target else None,
-            target["current_version"] if target else None, "change", run.proposal, notes)
+            self.sid,
+            target["id"] if target else None,
+            target["current_version"] if target else None,
+            "change",
+            run.proposal,
+            notes,
+        )
         text = messages.say(
-            language, "preview", name=run.proposal["name"], added=len(change["added"]),
-            removed=len(change["removed"]), count=change["count"][1],
-            minutes=round(change["seconds"][1] / 60))
+            language,
+            "preview",
+            name=run.proposal["name"],
+            added=len(change["added"]),
+            removed=len(change["removed"]),
+            count=change["count"][1],
+            minutes=round(change["seconds"][1] / 60),
+        )
         if change["needs_confirmation"]:
             text += " " + messages.say(language, "confirm")
         extra.extend(notes)
@@ -315,16 +386,16 @@ class PlaylistService:
     def _save_undo_draft(self, playlist_id: int) -> None:
         playlist = self._owned(playlist_id)
         state = self._prune(self._parent_version(playlist_id)["state"])
-        self.repo.save_draft(
-            self.sid, playlist_id, playlist["current_version"], "undo", state, [])
+        self.repo.save_draft(self.sid, playlist_id, playlist["current_version"], "undo", state, [])
 
     def _command(self, command: str, playlist_id: int | None, language: str, message: str) -> dict:
         draft = self.repo.draft(self.sid)
         try:
             if command == "approve":
                 saved = self.approve(confirm_destructive=False)
-                result = self._reply(message, messages.say(language, "approved",
-                                                           name=saved["name"]), "approved")
+                result = self._reply(
+                    message, messages.say(language, "approved", name=saved["name"]), "approved"
+                )
                 result["playlist_id"] = saved["id"]
                 return result
             if draft:  # "undo" or "cancel" with a preview open just drops the preview
@@ -337,8 +408,11 @@ class PlaylistService:
             self._save_undo_draft(playlist_id)
             return self._reply(message, messages.say(language, "undo_preview"), "undo")
         except AppError as exc:
-            key = {"confirmation_required": "confirm", "no_draft": "no_draft",
-                   "nothing_to_undo": "nothing_to_undo"}.get(exc.code)
+            key = {
+                "confirmation_required": "confirm",
+                "no_draft": "no_draft",
+                "nothing_to_undo": "nothing_to_undo",
+            }.get(exc.code)
             if not key:
                 raise
             return self._reply(message, messages.say(language, key), "nothing")
@@ -346,8 +420,14 @@ class PlaylistService:
     def _reply(self, message: str, text: str, kind: str, log: list | None = None) -> dict:
         self.repo.add_message(self.sid, "user", message)
         self.repo.add_message(self.sid, "mood", text[:500])
-        return {"reply": text, "type": kind, "log": log or [], "draft": self.draft_view(),
-                "steps": 0, "operations": []}
+        return {
+            "reply": text,
+            "type": kind,
+            "log": log or [],
+            "draft": self.draft_view(),
+            "steps": 0,
+            "operations": [],
+        }
 
     # --- profile and feedback ---------------------------------------------
     def profile_view(self) -> dict:
@@ -356,17 +436,23 @@ class PlaylistService:
         if profile.liked_artists:
             effects.append(f"Boosts artists you liked: {', '.join(sorted(profile.liked_artists))}.")
         if profile.skipped_ids:
-            effects.append(f"Ranks {len(profile.skipped_ids)} skipped song(s) lower and does not "
-                           "use them to fill playlists.")
+            effects.append(
+                f"Ranks {len(profile.skipped_ids)} skipped song(s) lower and does not "
+                "use them to fill playlists."
+            )
         if profile.wrong_ids:
             effects.append(f"Never picks {len(profile.wrong_ids)} song(s) you marked wrong.")
         if profile.blocked_artists:
             effects.append(f"Never picks: {', '.join(sorted(profile.blocked_artists))}.")
         if profile.preferred_languages:
-            effects.append(f"Prefers {', '.join(profile.preferred_languages)} when you don't "
-                           "name a language.")
-        return {"preferred_languages": profile.preferred_languages,
-                "feedback": self.repo.feedback(self.sid), "effects": effects}
+            effects.append(
+                f"Prefers {', '.join(profile.preferred_languages)} when you don't name a language."
+            )
+        return {
+            "preferred_languages": profile.preferred_languages,
+            "feedback": self.repo.feedback(self.sid),
+            "effects": effects,
+        }
 
     def feedback(self, kind: str, song_id: int, playlist_id: int | None) -> dict:
         """Record feedback. Playlist changes it implies are only previewed."""
@@ -399,5 +485,6 @@ class PlaylistService:
             ops = [{"op": "remove_songs", "song_ids": sorted(set(ids))}]
         ctx = OperationContext(searcher=self.searcher, profile=profile)
         state = apply_operations(base, OPERATIONS.validate_python(ops), ctx)
-        self.repo.save_draft(self.sid, playlist["id"], playlist["current_version"], "change",
-                             state, list(ctx.notes))
+        self.repo.save_draft(
+            self.sid, playlist["id"], playlist["current_version"], "change", state, list(ctx.notes)
+        )

@@ -1,4 +1,5 @@
 """Application factory. Run with: uvicorn backend.main:app"""
+
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -48,7 +49,9 @@ def error(status: int, code: str, message: str, details: dict | None = None) -> 
 
 
 def create_app(
-    settings: Settings | None = None, llm: LLM | None = None, embedder: Embedder | None = None,
+    settings: Settings | None = None,
+    llm: LLM | None = None,
+    embedder: Embedder | None = None,
     use_real_ai: bool = True,
 ) -> FastAPI:
     settings = settings or get_settings()

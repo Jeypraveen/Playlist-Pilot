@@ -1,4 +1,5 @@
 """The only module that contains SQL queries. All values are bound parameters."""
+
 import hashlib
 import json
 import sqlite3
@@ -11,8 +12,17 @@ SONG_COLUMNS = (
     "description, added_source, verified"
 )
 SONG_FIELDS = (
-    "title", "artist", "language", "duration_sec", "mood", "tempo", "bass", "vocals",
-    "description", "added_source", "verified",
+    "title",
+    "artist",
+    "language",
+    "duration_sec",
+    "mood",
+    "tempo",
+    "bass",
+    "vocals",
+    "description",
+    "added_source",
+    "verified",
 )
 
 
@@ -62,8 +72,11 @@ class Repository:
         return self.songs_by_ids([song_id]).get(song_id)
 
     def filter_songs(
-        self, languages: list[str] | None = None, tempo: str | None = None,
-        bass: str | None = None, vocals: str | None = None,
+        self,
+        languages: list[str] | None = None,
+        tempo: str | None = None,
+        bass: str | None = None,
+        vocals: str | None = None,
     ) -> list[dict]:
         clauses, params = [], []
         if languages:
@@ -113,8 +126,10 @@ class Repository:
         ]
 
     def embedding_keys(self) -> dict[int, str | None]:
-        return {r["id"]: r["embedding_key"]
-                for r in self.conn.execute("SELECT id, embedding_key FROM songs")}
+        return {
+            r["id"]: r["embedding_key"]
+            for r in self.conn.execute("SELECT id, embedding_key FROM songs")
+        }
 
     def set_embedding(self, song_id: int, blob: bytes | None, key: str | None) -> None:
         self.conn.execute(
@@ -128,9 +143,7 @@ class Repository:
 
     def cache_query_embedding(self, key: str, blob: bytes) -> None:
         with self.transaction():
-            self.conn.execute(
-                "INSERT OR REPLACE INTO query_embeddings VALUES (?, ?)", (key, blob)
-            )
+            self.conn.execute("INSERT OR REPLACE INTO query_embeddings VALUES (?, ?)", (key, blob))
             self.conn.execute(
                 "DELETE FROM query_embeddings WHERE rowid NOT IN "
                 "(SELECT rowid FROM query_embeddings ORDER BY rowid DESC LIMIT 2000)"
@@ -169,9 +182,12 @@ class Repository:
         ).lastrowid
 
     def delete_playlist(self, sid: int, playlist_id: int) -> bool:
-        return self.conn.execute(
-            "DELETE FROM playlists WHERE id = ? AND session_id = ?", (playlist_id, sid)
-        ).rowcount > 0
+        return (
+            self.conn.execute(
+                "DELETE FROM playlists WHERE id = ? AND session_id = ?", (playlist_id, sid)
+            ).rowcount
+            > 0
+        )
 
     def write_state(self, playlist_id: int, state: dict, version_no: int) -> None:
         """Replace the playlist contents. Item ids of unchanged entries are preserved."""
@@ -247,8 +263,13 @@ class Repository:
         return row
 
     def save_draft(
-        self, sid: int, playlist_id: int | None, base_version: int | None, kind: str,
-        state: dict, notes: list[str],
+        self,
+        sid: int,
+        playlist_id: int | None,
+        base_version: int | None,
+        kind: str,
+        state: dict,
+        notes: list[str],
     ) -> None:
         self.conn.execute(
             "INSERT OR REPLACE INTO drafts "
@@ -293,9 +314,12 @@ class Repository:
             )
 
     def delete_feedback(self, sid: int, feedback_id: int) -> bool:
-        return self.conn.execute(
-            "DELETE FROM feedback WHERE id = ? AND session_id = ?", (feedback_id, sid)
-        ).rowcount > 0
+        return (
+            self.conn.execute(
+                "DELETE FROM feedback WHERE id = ? AND session_id = ?", (feedback_id, sid)
+            ).rowcount
+            > 0
+        )
 
     def reset_profile(self, sid: int) -> None:
         with self.transaction():
@@ -317,8 +341,7 @@ class Repository:
 
     def recent_messages(self, sid: int, limit: int = 6) -> list[dict]:
         rows = self._all(
-            "SELECT role, content FROM chat_messages WHERE session_id = ? "
-            "ORDER BY id DESC LIMIT ?",
+            "SELECT role, content FROM chat_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
             (sid, limit),
         )
         return rows[::-1]
@@ -348,12 +371,12 @@ class Repository:
 
     def logs(self, sid: int) -> list[dict]:
         rows = self._all(
-            "SELECT entries_json, created_at FROM agent_logs WHERE session_id = ? "
-            "ORDER BY id DESC",
+            "SELECT entries_json, created_at FROM agent_logs WHERE session_id = ? ORDER BY id DESC",
             (sid,),
         )
-        return [{"created_at": r["created_at"], "entries": json.loads(r["entries_json"])}
-                for r in rows]
+        return [
+            {"created_at": r["created_at"], "entries": json.loads(r["entries_json"])} for r in rows
+        ]
 
     # --- rate limit counters ----------------------------------------------
     def prune_counters(self) -> None:

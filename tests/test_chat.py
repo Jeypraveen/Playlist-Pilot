@@ -1,4 +1,5 @@
 """Create, edit, multi-task, undo, protected songs, unknown songs, step limit."""
+
 import pytest
 
 from .conftest import Client, call, calls, delegate, found_ids, propose, propose_found
@@ -25,10 +26,13 @@ def test_create_is_a_preview_until_approved(client):
     assert [e["action"] for e in result["log"]][-1] == "propose_changes"
 
 
-@pytest.mark.parametrize("message,language", [
-    ("hazme una lista de fiesta en español", "spanish"),
-    ("மழைக்கு ஏத்த தமிழ் பாடல்கள் வேணும்", "tamil"),
-])
+@pytest.mark.parametrize(
+    "message,language",
+    [
+        ("hazme una lista de fiesta en español", "spanish"),
+        ("மழைக்கு ஏத்த தமிழ் பாடல்கள் வேணும்", "tamil"),
+    ],
+)
 def test_create_in_other_languages(client, message, language):
     saved = client.make_playlist(5, language, message)
     assert {i["language"] for i in saved["items"]} == {language}
@@ -47,7 +51,8 @@ def test_multi_turn_edits_refine_the_same_draft(client):
 def test_multiple_tasks_in_one_message(client):
     playlist = client.make_playlist(8)
     result = client.edit(
-        playlist["id"], "more bass, remove slow songs, rename to Drive and 20 minutes",
+        playlist["id"],
+        "more bass, remove slow songs, rename to Drive and 20 minutes",
         {"op": "adjust_sound", "attribute": "bass", "direction": "more"},
         {"op": "remove_songs", "filter": {"tempo": "slow"}},
         {"op": "rename", "name": "Drive"},
@@ -63,8 +68,9 @@ def test_more_bass_raises_bass(client):
     playlist = client.make_playlist(8, message="calm mix")
     pid = playlist["id"]
     weight = {"low": 0, "medium": 1, "high": 2}
-    result = client.edit(pid, "more bass",
-                         {"op": "adjust_sound", "attribute": "bass", "direction": "more"})
+    result = client.edit(
+        pid, "more bass", {"op": "adjust_sound", "attribute": "bass", "direction": "more"}
+    )
     before = sum(weight[i["bass"]] for i in playlist["items"])
     after = result["draft"]["items"]
     assert len(after) == len(playlist["items"])
@@ -75,8 +81,7 @@ def test_change_language_replaces_only_mood_songs(client):
     playlist = client.make_playlist(5)
     pid = playlist["id"]
     client.post(f"/playlists/{pid}/items", {"song_id": 1})
-    result = client.edit(pid, "switch to tamil",
-                         {"op": "change_language", "languages": ["tamil"]})
+    result = client.edit(pid, "switch to tamil", {"op": "change_language", "languages": ["tamil"]})
     languages = [i["language"] for i in result["draft"]["items"]]
     assert languages.count("english") == 1 and languages.count("tamil") == 5
     assert result["draft"]["diff"]["needs_confirmation"]
@@ -87,8 +92,12 @@ def test_remove_duplicates_and_reorder(client):
     pid = client.post("/playlists", {"name": "Dupes"}).json()["id"]
     for song in (2, 1, 2):
         client.post(f"/playlists/{pid}/items", {"song_id": song})
-    result = client.edit(pid, "remove duplicates and sort by title",
-                         {"op": "remove_duplicates"}, {"op": "reorder", "by": "title"})
+    result = client.edit(
+        pid,
+        "remove duplicates and sort by title",
+        {"op": "remove_duplicates"},
+        {"op": "reorder", "by": "title"},
+    )
     assert titles(result["draft"]) == ["Blinding Lights", "Save Your Tears"]
     assert not result["draft"]["diff"]["protected_removals"]
 
@@ -121,8 +130,9 @@ def test_user_added_songs_need_confirmation(client):
     playlist = client.make_playlist(5)
     pid = playlist["id"]
     item = client.post(f"/playlists/{pid}/items", {"song_id": 11}).json()["items"][-1]
-    result = client.edit(pid, "remove slow songs",
-                         {"op": "remove_songs", "filter": {"tempo": "slow"}})
+    result = client.edit(
+        pid, "remove slow songs", {"op": "remove_songs", "filter": {"tempo": "slow"}}
+    )
     assert [s["song_id"] for s in result["draft"]["diff"]["protected_removals"]] == [11]
     refused = client.approve()
     assert refused.status_code == 409
@@ -171,9 +181,11 @@ def test_unknown_song_is_reported_not_invented(client):
 
 def test_existing_id_not_returned_by_search_is_rejected(client):
     pid = client.make_playlist(4)["id"]
-    client.llm.script(delegate("editor"),
-                      propose({"op": "add_songs", "songs": [{"song_id": 90}]}),
-                      propose({"op": "add_songs", "songs": [{"song_id": 90}]}))
+    client.llm.script(
+        delegate("editor"),
+        propose({"op": "add_songs", "songs": [{"song_id": 90}]}),
+        propose({"op": "add_songs", "songs": [{"song_id": 90}]}),
+    )
     result = client.chat("add something", pid)
     assert result["draft"] is None
     assert any("unknown song_id 90" in e["result"] for e in result["log"])
@@ -185,8 +197,7 @@ def test_language_is_not_widened_without_permission(client):
     client.llm.script(
         delegate("curator"),
         calls(call("search_catalog", languages=["english"], tempo="fast")),
-        lambda d: propose({"op": "add_songs",
-                           "songs": [{"song_id": i} for i in found_ids(d)[:3]]}),
+        lambda d: propose({"op": "add_songs", "songs": [{"song_id": i} for i in found_ids(d)[:3]]}),
     )
     result = client.chat("add some faster songs", pid)
     assert {i["language"] for i in result["draft"]["items"]} == {"tamil"}
@@ -205,8 +216,10 @@ def test_shortfall_is_stated_and_soft_filters_loosened(client):
 
 
 def test_step_limit(client):
-    client.llm.script(delegate("curator"), *[
-        calls(call("search_catalog", query=f"song {n}"), done=False) for n in range(5)])
+    client.llm.script(
+        delegate("curator"),
+        *[calls(call("search_catalog", query=f"song {n}"), done=False) for n in range(5)],
+    )
     result = client.chat("keep looking forever")
     assert result["type"] == "step_limit" and result["steps"] == 6
     assert client.llm.replies == [] and result["draft"] is None
@@ -236,8 +249,9 @@ def test_refusal_and_model_text_is_not_shown(client):
 def test_blocked_and_wrong_songs_change_later_picks(client):
     pid = client.make_playlist(6)["id"]
     first = client.get(f"/playlists/{pid}").json()["items"][0]
-    response = client.post("/feedback", {"kind": "block_artist", "song_id": first["song_id"],
-                                         "playlist_id": pid}).json()
+    response = client.post(
+        "/feedback", {"kind": "block_artist", "song_id": first["song_id"], "playlist_id": pid}
+    ).json()
     assert response["draft"] and response["profile"]["effects"]
     assert first["artist"] in [i["artist"] for i in client.get(f"/playlists/{pid}").json()["items"]]
     client.delete("/draft")
@@ -248,8 +262,9 @@ def test_blocked_and_wrong_songs_change_later_picks(client):
 def test_wrong_song_swaps_version(client):
     pid = client.post("/playlists", {"name": "T"}).json()["id"]
     client.post(f"/playlists/{pid}/items", {"song_id": 35})
-    response = client.post("/feedback", {"kind": "wrong_song", "song_id": 35,
-                                         "playlist_id": pid}).json()
+    response = client.post(
+        "/feedback", {"kind": "wrong_song", "song_id": 35, "playlist_id": pid}
+    ).json()
     assert titles(response["draft"]) == ["Love Story (Taylor's Version)"]
     assert response["draft"]["diff"]["needs_confirmation"]
 
@@ -265,10 +280,13 @@ def test_sessions_are_isolated(http, llm, client):
     pid = client.make_playlist(4)["id"]
     other = Client(http, llm)
     assert other.get("/playlists").json() == []
-    for response in (other.get(f"/playlists/{pid}"), other.post(f"/playlists/{pid}/undo"),
-                     other.delete(f"/playlists/{pid}?confirm=true"),
-                     other.post("/chat", {"message": "hi", "playlist_id": pid}),
-                     other.post("/feedback", {"kind": "like", "song_id": 1, "playlist_id": pid})):
+    for response in (
+        other.get(f"/playlists/{pid}"),
+        other.post(f"/playlists/{pid}/undo"),
+        other.delete(f"/playlists/{pid}?confirm=true"),
+        other.post("/chat", {"message": "hi", "playlist_id": pid}),
+        other.post("/feedback", {"kind": "like", "song_id": 1, "playlist_id": pid}),
+    ):
         assert response.status_code == 404
 
 
@@ -276,16 +294,19 @@ def test_feedback_keeps_the_open_preview(client):
     pid = client.make_playlist(5)["id"]
     first = client.get(f"/playlists/{pid}").json()["items"][0]
     client.edit(pid, "rename", {"op": "rename", "name": "Kept"})
-    draft = client.post("/feedback", {"kind": "wrong_song", "song_id": first["song_id"],
-                                      "playlist_id": pid}).json()["draft"]
+    draft = client.post(
+        "/feedback", {"kind": "wrong_song", "song_id": first["song_id"], "playlist_id": pid}
+    ).json()["draft"]
     assert draft["name"] == "Kept"
     assert first["song_id"] not in [i["song_id"] for i in draft["items"]]
 
 
 def test_unsaved_new_playlist_can_be_refined(client):
-    client.llm.script(delegate("curator"),
-                      calls(call("search_catalog", languages=["english"])),
-                      propose_found(4, languages=["english"]))
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", languages=["english"])),
+        propose_found(4, languages=["english"]),
+    )
     client.chat("make a mix")
     client.llm.script(delegate("editor"), propose({"op": "rename", "name": "Refined"}))
     result = client.chat("call it Refined")
@@ -296,8 +317,9 @@ def test_unsaved_new_playlist_can_be_refined(client):
 def test_language_change_needs_the_user_to_name_it(client):
     pid = client.make_playlist(5, "tamil")["id"]
     op = {"op": "change_language", "languages": ["english"]}
-    client.llm.script(delegate("editor"), propose(op),
-                      calls(call("ask_user", question="Switch to English?")))
+    client.llm.script(
+        delegate("editor"), propose(op), calls(call("ask_user", question="Switch to English?"))
+    )
     result = client.chat("make it better", pid)
     assert result["type"] == "question" and result["draft"] is None
     # The answer to the question counts as permission.
@@ -315,5 +337,6 @@ def test_misspelled_language_and_song_requests_still_work(client):
     added = client.chat("add blindin lites", pid)["draft"]["items"][-1]
     assert added["title"] == "Blinding Lights" and added["added_by"] == "user"
     client.delete("/draft")
-    assert client.edit(pid, "cambia a tamill",
-                       {"op": "change_language", "languages": ["tamil"]})["draft"]
+    assert client.edit(pid, "cambia a tamill", {"op": "change_language", "languages": ["tamil"]})[
+        "draft"
+    ]

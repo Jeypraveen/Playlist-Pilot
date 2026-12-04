@@ -1,4 +1,5 @@
 """Delete the database and create it again. Asks first unless --yes is given."""
+
 import sys
 from pathlib import Path
 

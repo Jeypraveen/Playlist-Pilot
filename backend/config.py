@@ -1,4 +1,5 @@
 """All configuration in one place. Values come from the environment or a local .env."""
+
 from functools import lru_cache
 from pathlib import Path
 

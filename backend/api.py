@@ -1,4 +1,5 @@
 """HTTP routes. Business rules live in services.py."""
+
 import secrets
 import sqlite3
 from collections.abc import Iterator
@@ -47,7 +48,8 @@ def _ai_budget(repo: Repository, maximum: int):
 
 
 def get_service(
-    request: Request, repo: Limited,
+    request: Request,
+    repo: Limited,
     x_session_token: Annotated[str | None, Header(max_length=100)] = None,
 ) -> PlaylistService:
     sid = repo.session_id(x_session_token) if x_session_token else None
@@ -166,8 +168,9 @@ def remove_item(playlist_id: int, item_id: int, service: Service, confirm: bool 
 @router.get("/playlists/{playlist_id}/versions")
 def versions(playlist_id: int, service: Service) -> list[dict]:
     current = service.playlist_view(playlist_id)["version"]
-    return [{**v, "current": v["version_no"] == current}
-            for v in service.repo.versions(playlist_id)]
+    return [
+        {**v, "current": v["version_no"] == current} for v in service.repo.versions(playlist_id)
+    ]
 
 
 @router.post("/playlists/{playlist_id}/undo")
@@ -188,8 +191,7 @@ def profile(service: Service) -> dict:
 
 @router.put("/profile")
 def set_preferences(body: m.PreferencesIn, service: Service) -> dict:
-    service.repo.set_preferred_languages(
-        service.sid, list(dict.fromkeys(body.preferred_languages)))
+    service.repo.set_preferred_languages(service.sid, list(dict.fromkeys(body.preferred_languages)))
     return service.profile_view()
 
 
@@ -220,7 +222,8 @@ def logs(service: Service) -> list[dict]:
 
 # --- admin --------------------------------------------------------------------
 def admin_repo(
-    request: Request, repo: Limited,
+    request: Request,
+    repo: Limited,
     x_admin_key: Annotated[str | None, Header(max_length=200)] = None,
 ) -> Repository:
     check_admin(request.app.state.settings, x_admin_key)
@@ -235,8 +238,11 @@ def _refresh_embedding(request: Request, repo: Repository, song_id: int) -> bool
     embedder = request.app.state.embedder
     if embedder:
         try:
-            sync_embeddings(repo, embedder, _ai_budget(
-                repo, request.app.state.settings.llm_calls_per_day_global))
+            sync_embeddings(
+                repo,
+                embedder,
+                _ai_budget(repo, request.app.state.settings.llm_calls_per_day_global),
+            )
             return True
         except Exception:
             pass

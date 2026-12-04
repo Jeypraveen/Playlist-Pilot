@@ -1,4 +1,5 @@
 """The evaluation script itself works, checked with the fake model."""
+
 import json
 import sys
 
@@ -32,10 +33,16 @@ def test_every_setup_builds_and_scoring_works(tmp_path):
     assert row["completed"] and not row["unapproved_change"]
     llm.script(delegate("editor"), propose({"op": "rename", "name": "Wrong"}))
     assert evaluate.run_case(rename, llm, None, settings, template, "multi")["failed"] == [
-        "wrong name"]
+        "wrong name"
+    ]
     for setup in {c["setup"] for c in cases()}:
-        case = {"id": "x", "language": "en", "setup": setup, "message": "hi",
-                "expect": {"route": "refusal"}}
+        case = {
+            "id": "x",
+            "language": "en",
+            "setup": setup,
+            "message": "hi",
+            "expect": {"route": "refusal"},
+        }
         llm.script({"calls": [{"tool": "refuse", "args": {}}]})
         assert evaluate.run_case(case, llm, None, settings, template, "multi")["completed"]
     summary = evaluate.summarise([row])

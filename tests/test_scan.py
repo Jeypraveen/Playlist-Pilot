@@ -1,4 +1,5 @@
 """The secret scanner catches keys and ignores empty placeholders."""
+
 import sys
 
 from .conftest import ROOT_DIR

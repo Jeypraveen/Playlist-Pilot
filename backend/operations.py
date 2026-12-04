@@ -1,4 +1,5 @@
 """Apply typed operations to an in-memory playlist state. Nothing here writes to disk."""
+
 import copy
 import random
 from dataclasses import dataclass, field
@@ -73,8 +74,11 @@ def reason_for(song: dict, profile: Profile) -> str:
 
 
 def _item(song: dict, ctx: OperationContext, added_by: str = "mood", reason: str = "") -> dict:
-    return {"song_id": song["id"], "added_by": added_by,
-            "reason": m.clean_text(reason, 120) or reason_for(song, ctx.profile)}
+    return {
+        "song_id": song["id"],
+        "added_by": added_by,
+        "reason": m.clean_text(reason, 120) or reason_for(song, ctx.profile),
+    }
 
 
 def _languages(state: dict, ctx: OperationContext) -> list[str]:
@@ -104,15 +108,17 @@ def _require_present(state: dict, song_id: int) -> int:
 # --- one function per operation -----------------------------------------------
 def add_songs(state: dict, op: m.AddSongs, ctx: OperationContext) -> None:
     had_songs = bool(state["items"])
-    allowed = set(state["brief"]["languages"]
-                  or {ctx.songs[i["song_id"]]["language"] for i in state["items"]})
+    allowed = set(
+        state["brief"]["languages"] or {ctx.songs[i["song_id"]]["language"] for i in state["items"]}
+    )
     mentioned = languages_in(ctx.message)
     present = {i["song_id"] for i in state["items"]}
     for choice in op.songs:
         song = ctx.songs.get(choice.song_id)
         if not song or (choice.song_id not in ctx.seen_ids and choice.song_id not in present):
             raise OperationError(
-                f"unknown song_id {choice.song_id}; only use ids returned by search")
+                f"unknown song_id {choice.song_id}; only use ids returned by search"
+            )
         named = named_in_message(song["title"], ctx.message)
         if song["id"] in present:
             ctx.notes.append(f"{song['title']} is already in the playlist.")
@@ -146,13 +152,15 @@ def remove_songs(state: dict, op: m.RemoveSongs, ctx: OperationContext) -> None:
         f = op.filter
         if not f or not f.model_dump(exclude_none=True):
             return False
-        return all((
-            not f.tempo or song["tempo"] == f.tempo,
-            not f.bass or song["bass"] == f.bass,
-            not f.language or song["language"] == f.language,
-            not f.mood or f.mood.lower() in song["mood"].split(","),
-            not f.artist or artist_score(f.artist, song["artist"]) >= 85,
-        ))
+        return all(
+            (
+                not f.tempo or song["tempo"] == f.tempo,
+                not f.bass or song["bass"] == f.bass,
+                not f.language or song["language"] == f.language,
+                not f.mood or f.mood.lower() in song["mood"].split(","),
+                not f.artist or artist_score(f.artist, song["artist"]) >= 85,
+            )
+        )
 
     before = len(state["items"])
     state["items"] = [i for i in state["items"] if not matches(ctx.songs[i["song_id"]])]
@@ -170,8 +178,11 @@ def adjust_sound(state: dict, op: m.AdjustSound, ctx: OperationContext) -> None:
 
     best = max(sign * i for i in range(3))
     weakest = sorted(
-        (i for i, item in enumerate(state["items"])
-         if item["added_by"] == "mood" and level(item["song_id"]) < best),
+        (
+            i
+            for i, item in enumerate(state["items"])
+            if item["added_by"] == "mood" and level(item["song_id"]) < best
+        ),
         key=lambda i: level(state["items"][i]["song_id"]),
     )[: (len(state["items"]) + 1) // 2]
     swapped = 0
@@ -190,11 +201,13 @@ def adjust_sound(state: dict, op: m.AdjustSound, ctx: OperationContext) -> None:
 
 
 def change_language(state: dict, op: m.ChangeLanguage, ctx: OperationContext) -> None:
-    current = set(state["brief"]["languages"]
-                  or {ctx.songs[i["song_id"]]["language"] for i in state["items"]})
+    current = set(
+        state["brief"]["languages"] or {ctx.songs[i["song_id"]]["language"] for i in state["items"]}
+    )
     if set(op.languages) - current - languages_in(ctx.message):
         raise OperationError(
-            "the user did not name that language; use ask_user to get permission first")
+            "the user did not name that language; use ask_user to get permission first"
+        )
     state["brief"]["languages"] = list(dict.fromkeys(op.languages))
     short = 0
     kept_user = 0
@@ -236,8 +249,9 @@ def reorder(state: dict, op: m.Reorder, ctx: OperationContext) -> None:
     elif op.by == "reverse":
         items.reverse()
     elif op.by in ("tempo_up", "tempo_down"):
-        items.sort(key=lambda i: LEVELS["tempo"].index(song(i)["tempo"]),
-                   reverse=op.by == "tempo_down")
+        items.sort(
+            key=lambda i: LEVELS["tempo"].index(song(i)["tempo"]), reverse=op.by == "tempo_down"
+        )
     elif op.by == "bass_down":
         items.sort(key=lambda i: LEVELS["bass"].index(song(i)["bass"]), reverse=True)
     else:
@@ -297,8 +311,11 @@ def replace_song(state: dict, op: m.ReplaceSong, ctx: OperationContext) -> None:
     index = _require_present(state, op.song_id)
     old = ctx.songs[op.song_id]
     used = {i["song_id"] for i in state["items"]}
-    versions = [s for s in ctx.searcher.rank(list(ctx.songs.values()), ctx.profile)
-                if s["id"] not in used and base_title(s["title"]) == base_title(old["title"])]
+    versions = [
+        s
+        for s in ctx.searcher.rank(list(ctx.songs.values()), ctx.profile)
+        if s["id"] not in used and base_title(s["title"]) == base_title(old["title"])
+    ]
     pool = versions or ctx.searcher.similar(old, ctx.profile, 1, _languages(state, ctx), used)
     if not pool:
         ctx.notes.append(f"No replacement found for {old['title']}.")
@@ -308,9 +325,14 @@ def replace_song(state: dict, op: m.ReplaceSong, ctx: OperationContext) -> None:
 
 
 HANDLERS = {
-    "add_songs": add_songs, "remove_songs": remove_songs, "adjust_sound": adjust_sound,
-    "change_language": change_language, "reorder": reorder, "rename": rename,
-    "set_length": set_length, "remove_duplicates": remove_duplicates,
+    "add_songs": add_songs,
+    "remove_songs": remove_songs,
+    "adjust_sound": adjust_sound,
+    "change_language": change_language,
+    "reorder": reorder,
+    "rename": rename,
+    "set_length": set_length,
+    "remove_duplicates": remove_duplicates,
     "replace_song": replace_song,
 }
 
@@ -322,7 +344,7 @@ def apply_operations(state: dict, ops: list[m.Operation], ctx: OperationContext)
     for op in ops:
         HANDLERS[op.op](new, op, ctx)
         if len(new["items"]) > ctx.max_size:
-            del new["items"][ctx.max_size:]
+            del new["items"][ctx.max_size :]
             ctx.notes.append(f"Playlists are limited to {ctx.max_size} songs.")
     return new
 
@@ -339,8 +361,9 @@ def diff(base: dict, new: dict, songs: dict[int, dict]) -> dict:
         else:
             removed.append(song_id)
     added = remaining
-    protected = sorted({i["song_id"] for i in base["items"] if i["added_by"] == "user"}
-                       - set(after))
+    protected = sorted(
+        {i["song_id"] for i in base["items"] if i["added_by"] == "user"} - set(after)
+    )
     common_before = [s for s in before if s in after]
     common_after = [s for s in after if s in before]
     destructive = bool(protected) or (len(before) >= 4 and len(removed) * 2 > len(before))
@@ -348,8 +371,9 @@ def diff(base: dict, new: dict, songs: dict[int, dict]) -> dict:
         "added": added,
         "removed": removed,
         "protected_removals": protected,
-        "reordered": (common_before != common_after
-                      and sorted(common_before) == sorted(common_after)),
+        "reordered": (
+            common_before != common_after and sorted(common_before) == sorted(common_after)
+        ),
         "renamed": [base["name"], new["name"]] if base["name"] != new["name"] else None,
         "count": [len(before), len(after)],
         "seconds": [total_seconds(base, songs), total_seconds(new, songs)],
