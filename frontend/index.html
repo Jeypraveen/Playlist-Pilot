@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 https://*.onrender.com">
+  <title>Playlist Pilot</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Playlist Pilot</h1>
+  <p id="notices"></p>
+  <p id="status" role="status">Connecting. A sleeping server can take a minute.</p>
+  <main>
+    <section>
+      <h2 id="bot-title">Chat</h2>
+      <div id="chat" aria-live="polite"></div>
+      <form id="chat-form">
+        <input id="message" autocomplete="off" aria-label="Message">
+        <button>Send</button>
+      </form>
+      <h2>Preview</h2>
+      <div id="draft">No pending changes.</div>
+    </section>
+    <section>
+      <h2>Playlists</h2>
+      <form id="new-form">
+        <input id="new-name" placeholder="New playlist name" maxlength="80">
+        <button>Create</button>
+      </form>
+      <ul id="playlists"></ul>
+      <div id="playlist"></div>
+    </section>
+    <section>
+      <h2>Profile</h2>
+      <div id="profile"></div>
+      <h2>Agent steps</h2>
+      <ol id="steps"></ol>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

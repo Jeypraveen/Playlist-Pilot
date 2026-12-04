@@ -1,0 +1,70 @@
+PLAYLIST PILOT - PROJECT STORY (permanent reference, do not edit)
+Progress goes in ANTIGRAVITY_HANDOFF.md, not here.
+
+1. WHY I AM BUILDING THIS
+As a music listener I want songs for a real moment or sound: "jolly tracks like
+Avicii's The Nights and Anirudh's Hukum", "deep bass and crisp vocals for a home
+theater", "rainy night drive, sad but not too slow". Search forces rigid filters.
+An outside AI gives a list I must copy by hand, and I want to keep chatting to
+refine the same playlist. I am building this as a portfolio project for US-focused
+AI/ML and Applied AI roles. Some apps already offer AI playlists and chat, so I do
+not claim a new category. I want to show working code and honest results.
+
+2. WHERE IT STARTED AND HOW IT CHANGED
+- Idea: a chat assistant that creates and updates real streaming playlists, in any
+  language, with memory, preview and undo.
+- Review showed limits: platform API restrictions, no measured audio data for bass
+  or tempo, and existing competing features.
+- Decisions: English, Spanish and Tamil; own song catalog; in-app playlists;
+  no Spotify, YouTube or other music platform; no CSV; SQLite only.
+- Design: three agents with a ReAct loop. Bot name: Mood.
+- 3-4 December 2026: Claude built the core backend and a minimal UI.
+- 4 December 2026: a review on a fresh install passed 60 tests (fake model) and
+  lint, found open issues, and wrote the handoff. Code was not changed.
+
+3. STATUS AT THE TIME OF WRITING
+Built: backend, agents, database, minimal UI, tests, 100 unverified songs.
+Not done: real Gemini/Groq calls, embeddings, 50-message evaluation, song checks,
+final UI, GitHub, deployment, video.
+
+4. FEATURES (target)
+Create from chat; multi-turn edits (add, remove, more bass, remove slow songs,
+change language, reorder, rename, length, duplicates); several tasks per message;
+preview, approve, undo, version history; protect user-added songs; reasons per
+song; like, skip, wrong one, never this artist; profile; one question only when
+unclear; refuse non-music tasks; no lyrics.
+Known gap: one message cannot yet work on two different playlists.
+
+5. TOOLS
+HTML, CSS, JavaScript   UI (GitHub Pages planned)
+Python 3.13, FastAPI    backend API (Render planned)
+LangGraph               agent flow
+Gemini                  main model
+Groq                    backup model
+Gemini embeddings+NumPy search by vibe
+RapidFuzz               typo-tolerant name search
+SQLite                  all storage
+Pydantic                validation
+pytest, ruff            tests and lint
+Git, GitHub             version control
+
+6. COMPLETE FLOW
+User message -> UI -> FastAPI (session, size and rate limits)
+-> exact short commands such as approve/undo/cancel skip the model
+-> Supervisor: Curator, Editor, ask one question, refuse, or undo preview
+-> ReAct loop: reason, act, observe; at most 6 model steps per message
+-> Curator searches the catalog -> Editor proposes typed operations
+-> Python applies and validates them -> preview (draft)
+-> user approves -> new version saved in SQLite (undo goes back)
+-> feedback updates the profile and later ranking
+-> if Gemini fails: retry, then Groq; if both fail: friendly error.
+
+7. WORKFLOW TO FINISH
+Phase A  Antigravity: backend test, fix, real models, evaluation, GitHub
+Phase B  Claude high model: review, polish, simple UI
+Phase C  deploy, README, case study, demo video, applications
+
+8. FIXED RULES
+Keys only in .env and host settings. Never invent results or songs. A song is
+verified only after a real check. Free hosting can reset data. The app plays no
+music. No project or feature guarantees a job.

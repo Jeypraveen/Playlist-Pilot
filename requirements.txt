@@ -1,0 +1,9 @@
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+langgraph==1.2.25
+rapidfuzz==3.14.7
+numpy==2.5.5
+google-genai==3.7.0
+groq==1.7.0

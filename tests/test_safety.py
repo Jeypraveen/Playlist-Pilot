@@ -1,0 +1,219 @@
+"""Fallback, bad input, limits, admin, database and secrets."""
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import db
+from backend.llm import FallbackLLM, LimitError, LLMError
+from backend.main import create_app
+from backend.models import SearchArgs
+from backend.repository import Repository
+from backend.search import Profile, Searcher, sync_embeddings, title_score
+
+from .conftest import Client, call, calls, make_settings
+
+
+class Provider:
+    def __init__(self, name, *replies):
+        self.name, self.replies, self.calls = name, list(replies), 0
+
+    def complete(self, system, user):
+        self.calls += 1
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def test_retry_then_fallback():
+    gemini = Provider("gemini", TimeoutError(), "not json")
+    groq = Provider("groq", '```json\n{"calls": []}\n```')
+    llm = FallbackLLM([gemini, groq], retries=1)
+    assert llm.generate("s", "u") == {"calls": []}
+    assert gemini.calls == 2 and llm.used == ["groq"]
+
+
+def test_all_providers_failing_does_not_leak_errors(caplog):
+    llm = FallbackLLM([Provider("gemini", RuntimeError("key=SECRET123"))], retries=0)
+    with pytest.raises(LLMError) as caught:
+        llm.generate("s", "u")
+    assert "SECRET123" not in str(caught.value) + caplog.text
+
+
+def test_ai_failure_gives_friendly_message(client):
+    client.llm.script(LLMError("down"))
+    response = client.post("/chat", {"message": "songs please"})
+    assert response.status_code == 200 and "unavailable" in response.json()["reply"]
+
+
+def test_daily_ai_limit_message(client):
+    client.llm.script(LimitError("limit"))
+    assert "limit is used up" in client.chat("songs please")["reply"]
+
+
+def test_malformed_model_replies_end_cleanly(client):
+    client.llm.script({"oops": 1}, {"calls": "x"}, {"calls": [{"tool": "drop_table"}]},
+                      calls(call("editor", task="x")),
+                      calls(call("propose_changes", ops=[{"op": "explode"}])),
+                      {"calls": [None]})
+    result = client.chat("do something")
+    assert result["type"] == "step_limit" and result["draft"] is None
+
+
+@pytest.mark.parametrize("body,status", [
+    ({"message": ""}, 422),
+    ({"message": "   "}, 422),
+    ({"message": "x" * 501}, 413),
+    ({"message": "hi", "playlist_id": -1}, 422),
+    ({"message": "hi", "playlist_id": 999}, 404),
+    ({"message": "hi", "extra": 1}, 422),
+    ({"message": "x" * 30_000}, 413),
+])
+def test_bad_chat_input(client, body, status):
+    assert client.post("/chat", body).status_code == status
+
+
+def test_validation_errors_do_not_echo_values(client):
+    response = client.post("/feedback", {"kind": "SECRET-VALUE", "song_id": 1})
+    assert response.status_code == 422 and "SECRET-VALUE" not in response.text
+
+
+def test_session_required(http):
+    assert http.get("/api/playlists").status_code == 401
+    assert http.get("/api/playlists", headers={"X-Session-Token": "nope"}).status_code == 401
+
+
+def test_cors_only_allows_configured_origin(http):
+    def preflight(origin):
+        return http.options("/api/chat", headers={
+            "Origin": origin, "Access-Control-Request-Method": "POST"})
+
+    assert preflight("http://localhost:5500").headers["access-control-allow-origin"]
+    assert "access-control-allow-origin" not in preflight("https://evil.example").headers
+
+
+def test_rate_limit_ignores_forged_forwarded_header(tmp_path, llm):
+    app = create_app(make_settings(tmp_path, requests_per_minute_per_ip=3), llm=llm,
+                     use_real_ai=False)
+    with TestClient(app) as http:
+        codes = [http.post("/api/session", headers={"X-Forwarded-For": f"1.1.1.{n}"}).status_code
+                 for n in range(5)]
+    assert codes.count(429) >= 2
+
+
+def test_admin_disabled_without_key(http):
+    assert http.get("/api/admin/songs", headers={"X-Admin-Key": ""}).status_code == 404
+
+
+class FakeEmbedder:
+    model_id = "fake:3"
+
+    def __init__(self):
+        self.calls = 0
+
+    def embed(self, texts):
+        self.calls += 1
+        return [[1.0, float("bass" in t.lower()), float(len(t) % 7)] for t in texts]
+
+
+def test_admin_crud_and_embedding_refresh(tmp_path, llm):
+    settings = make_settings(tmp_path, admin_api_key="test-admin")
+    app = create_app(settings, llm=llm, embedder=FakeEmbedder(), use_real_ai=False)
+    song = {"title": "Test Song", "artist": "Test", "language": "english", "duration_sec": 100,
+            "mood": "happy", "tempo": "fast", "bass": "low", "vocals": "male",
+            "description": "first"}
+    headers = {"X-Admin-Key": "test-admin"}
+    with TestClient(app) as http:
+        assert http.get("/api/admin/songs", headers={"X-Admin-Key": "bad"}).status_code == 401
+        created = http.post("/api/admin/songs", json=song, headers=headers).json()
+        assert created["embedded"] and not created["verified"]
+        assert http.post("/api/admin/songs", json=song, headers=headers).status_code == 409
+        conn = db.connect(settings.database_path)
+        key = Repository(conn).embedding_keys()[created["id"]]
+        url = f"/api/admin/songs/{created['id']}"
+        http.put(url, json={**song, "description": "second"}, headers=headers)
+        assert Repository(conn).embedding_keys()[created["id"]] != key
+        conn.close()
+        found = http.get("/api/admin/songs?q=Test+Song", headers=headers).json()
+        assert [s["id"] for s in found] == [created["id"]]
+        assert http.delete(url, headers=headers).status_code == 409
+        assert http.delete(url + "?confirm=true", headers=headers).status_code == 204
+
+
+@pytest.fixture
+def repo(tmp_path):
+    path = str(tmp_path / "r.db")
+    db.initialise(path)
+    db.initialise(path)  # seeding twice is safe
+    conn = db.connect(path)
+    yield Repository(conn)
+    conn.close()
+
+
+def test_catalog_shape(repo):
+    songs = repo.all_songs()
+    counts = {lang: sum(s["language"] == lang for s in songs)
+              for lang in ("english", "spanish", "tamil")}
+    assert counts == {"english": 40, "spanish": 35, "tamil": 25}
+    assert not any(s["verified"] for s in songs)
+
+
+def test_transaction_rolls_back(repo):
+    sid = repo.create_session("t")
+    with pytest.raises(RuntimeError), repo.transaction():
+        repo.create_playlist(sid, "x", {})
+        raise RuntimeError
+    assert repo.list_playlists(sid) == []
+
+
+def test_search_is_parameterised(repo):
+    assert repo.search_songs_text("' OR 1=1 --") == []
+    assert repo.search_songs_text("%") == []
+    assert len(repo.all_songs()) == 100
+
+
+@pytest.mark.parametrize("typo,title", [
+    ("blinding lites", "Blinding Lights"), ("despasito", "Despacito"),
+    ("vasigara", "Vaseegara"), ("kolaveri", "Why This Kolaveri Di"),
+])
+def test_typo_tolerant_titles(repo, typo, title):
+    result = Searcher(repo, None).search(SearchArgs(title=typo), Profile())
+    assert result["songs"] and result["songs"][0]["title"] == title
+
+
+def test_unrelated_title_does_not_match(repo):
+    assert title_score("Purple Elephant Sunrise", "Sunflower") < 78
+    assert Searcher(repo, None).search(SearchArgs(title="Zzqx"), Profile())["not_found"]
+
+
+def test_embeddings_are_cached(repo):
+    embedder = FakeEmbedder()
+    assert sync_embeddings(repo, embedder) == 100
+    assert sync_embeddings(repo, embedder) == 0
+    searcher = Searcher(repo, embedder)
+    before = embedder.calls
+    for _ in range(3):
+        searcher.search(SearchArgs(query="deep bass"), Profile())
+    assert embedder.calls == before + 1
+
+
+def test_single_agent_baseline(repo, tmp_path):
+    from backend.services import PlaylistService
+
+    from .conftest import FakeLLM, propose_found
+
+    llm = FakeLLM()
+    llm.script(calls(call("search_catalog", languages=["english"])), propose_found(5))
+    sid = repo.create_session("b")
+    service = PlaylistService(repo, Searcher(repo, None), make_settings(tmp_path), sid, llm)
+    result = service.chat("a mix", None, mode="single")
+    assert result["type"] == "create" and result["steps"] == 2
+
+
+def test_secret_never_in_responses(tmp_path, llm):
+    settings = make_settings(tmp_path, gemini_api_key="FAKE-KEY-VALUE",
+                             admin_api_key="FAKE-ADMIN-VALUE")
+    app = create_app(settings, llm=llm, use_real_ai=False)
+    with TestClient(app) as http:
+        client = Client(http, llm)
+        text = "".join(client.get(p).text for p in ("/config", "/health", "/profile", "/logs"))
+    assert "FAKE-" not in text and "FAKE-" not in repr(settings)

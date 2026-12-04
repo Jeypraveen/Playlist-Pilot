@@ -1,0 +1,9 @@
+body { font-family: system-ui, sans-serif; margin: 1rem; }
+main { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); }
+#chat { border: 1px solid #ccc; height: 14rem; overflow-y: auto; padding: .5rem; }
+input { padding: .3rem; max-width: 100%; }
+#message { width: 75%; }
+li { margin-bottom: .4rem; }
+button { margin: 0 .2rem .2rem 0; }
+small { color: #555; display: block; }
+.warn { color: #a00; }

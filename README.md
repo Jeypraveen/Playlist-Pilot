@@ -1,0 +1,108 @@
+# Playlist Pilot
+
+A chat playlist builder and editor. The bot is called **Mood**. You describe a moment or a sound
+in English, Spanish or Tamil, get a preview, and keep refining the same playlist.
+
+AI playlists and chat already exist in some streaming apps. This is a portfolio project showing
+multilingual intent handling, multi-turn editing, agent orchestration and safe changes.
+
+**Status:** the backend and a minimal UI work locally with a scripted stand-in model. The real
+Gemini and Groq models have **not** been run, the 50-message evaluation has **not** been run,
+and nothing is deployed.
+
+## Problem
+A list of songs is not enough. People want to adjust it ("more bass", "remove slow songs",
+"make it 40 minutes") without starting over, and without an assistant silently deleting the songs
+they chose.
+
+## Architecture
+```
+Browser (GitHub Pages: index.html, app.js, style.css)
+   | JSON + anonymous session token
+FastAPI (Render) ---- limits: body size, per IP, global AI cap, CORS
+   |
+services.py ---- only approve / undo / clicks write playlists
+   |
+LangGraph:  Supervisor --> Curator --> Editor        (6 LLM steps per message, shared)
+             ask_user      search_catalog            get_playlist
+             refuse        similar_songs             propose_changes
+             undo_preview                            undo_preview, ask_user
+                              |                           |
+                        search.py                   operations.py (typed Pydantic ops,
+                   SQL filters, RapidFuzz,          protected songs, language guard,
+                   embeddings with NumPy            diff for the preview)
+                              \___________  ______________/
+                                          \/
+                                repository.py --> SQLite
+
+LLM: Gemini, retry, then Groq
+```
+
+## Safety rules enforced in Python
+- Songs are added only by catalog ids that a search returned.
+- A preview saves nothing to a playlist. Approve, undo and manual clicks are the only writes.
+- Removing a song you added, or more than half a playlist, needs explicit confirmation.
+- The language is widened only if your message names the language or the song.
+- Blocked artists and songs marked wrong are never picked.
+- Chat replies are fixed templates. Model text is limited to song reasons (120 characters),
+  one question (200) and playlist names (80).
+
+## Setup
+Python 3.13.
+```bash
+python -m venv .venv
+. .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env            # add your keys; never commit this file
+python scripts/seed_db.py       # safe to rerun
+python scripts/build_embeddings.py   # needs the Gemini key
+uvicorn backend.main:app --port 8000
+python -m http.server 5500 -d frontend    # second terminal, open http://localhost:5500
+```
+Reset the database: `python scripts/reset_db.py`.
+
+## Tests and evaluation
+```bash
+pytest                                        # fake model, no keys needed
+ruff check .
+python scripts/evaluate.py --mode both --delay 8    # real models, uses your quota
+```
+`data/eval_cases.json` holds 50 labelled messages (20 English, 18 Spanish, 12 Tamil), 8 of them
+multi-task. Targets: routing 90%+, multi-task completion 80%+, unknown songs added 0,
+unapproved changes 0. **No results yet.**
+
+## Admin API
+Disabled unless `ADMIN_API_KEY` is set. Send it as `X-Admin-Key`.
+`GET/POST /api/admin/songs`, `PUT /api/admin/songs/{id}`,
+`DELETE /api/admin/songs/{id}?confirm=true`. Changed song text gets a new embedding, or the old
+one is removed if that fails.
+
+## Deployment
+**Backend (Render):** push to GitHub, create a Blueprint from `render.yaml`, and set
+`GEMINI_API_KEY`, `GROQ_API_KEY`, `ALLOWED_ORIGINS` (for example `https://yourname.github.io`,
+with no path) and optionally `ADMIN_API_KEY` in the dashboard.
+
+**Frontend (GitHub Pages):** set your Render URL in `frontend/app.js`, then publish the
+`frontend/` folder with a Pages GitHub Actions workflow (not written yet).
+
+## Privacy
+Messages are sent to Google Gemini and Groq. The UI tells visitors not to enter personal
+information. The browser stores only a random session token.
+
+## Limitations
+- **Free hosting loses data.** Render free services sleep after 15 idle minutes (about a minute
+  to wake) and lose local files on sleep, restart or redeploy
+  ([Render docs](https://render.com/docs/free)). The catalog is reseeded on startup; playlists,
+  profiles, usage counters and admin edits are lost. The daily AI cap therefore resets too, so
+  also set limits in your provider accounts.
+- **Catalog is unverified.** 100 songs written from model knowledge, all `verified=false`,
+  durations approximate. See `data/TO_VERIFY.md`.
+- Mood, tempo and bass are AI-assisted tags, not audio measurements.
+- Spanish and Tamil reply templates need a native-speaker check. Some notes, tag-based reasons
+  and profile text are English only.
+- Without embeddings, descriptive search matches English keywords only.
+- "No lyrics" and "do not substitute a missing song" rely on prompts. Free-text fields are short,
+  but not filtered. Any substitute is still visible in the preview.
+- Language detection is a word list with typo tolerance, and can miss unusual spellings.
+- Per-IP limits depend on `TRUSTED_PROXY_HOPS` matching the host; verify after deploying.
+- No login: losing the session token loses access to its playlists.
