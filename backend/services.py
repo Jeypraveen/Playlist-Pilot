@@ -308,6 +308,8 @@ class PlaylistService:
         working = self._prune(matching_draft["state"]) if matching_draft else None
         if not self.llm:
             return self._reply(message, messages.say(language, "ai_down"), "error")
+        if hasattr(self.llm, "start_chat"):
+            self.llm.start_chat(self.settings.chat_deadline_seconds)
         run = new_run(
             self.llm,
             self.searcher,

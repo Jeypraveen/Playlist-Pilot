@@ -314,3 +314,91 @@ def test_httpx2_loggers_are_silenced():
 
     assert logging.getLogger("httpx2").level == logging.WARNING
     assert logging.getLogger("httpcore2").level == logging.WARNING
+
+
+def test_non_retryable_4xx_skips_retry_and_demotes_for_chat():
+    class StatusError(Exception):
+        def __init__(self, status_code: int):
+            self.status_code = status_code
+
+    ticks = 0
+
+    def count_tick():
+        nonlocal ticks
+        ticks += 1
+
+    # 404 is not retried, and Gemini is skipped on step 2 of the same chat.
+    gemini = Provider("gemini", StatusError(404), '{"calls": []}')
+    groq = Provider("groq", '{"calls": []}', '{"calls": []}', '{"calls": []}')
+    llm = FallbackLLM([gemini, groq], retries=1, before_call=count_tick)
+    llm.start_chat(45.0)
+    assert llm.generate("s", "u") == {"calls": []}
+    assert llm.generate("s", "u") == {"calls": []}
+    assert gemini.calls == 1 and groq.calls == 2 and ticks == 3
+
+    # Next chat resets demotion; 429 and 408 ARE retried.
+    gemini_429 = Provider("gemini", StatusError(429), '{"calls": []}')
+    gemini_408 = Provider("gemini", StatusError(408), '{"calls": []}')
+    for transient in (gemini_429, gemini_408):
+        fl = FallbackLLM([transient], retries=1)
+        fl.start_chat(45.0)
+        assert fl.generate("s", "u") == {"calls": []}
+        assert transient.calls == 2
+
+
+def test_per_chat_deadline_stops_run_cleanly(repo, tmp_path):
+    import time
+
+    from backend.services import PlaylistService
+
+    settings = make_settings(tmp_path)
+    assert settings.chat_deadline_seconds == 45.0
+
+    class SlowProvider:
+        name = "slow"
+
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, system, user):
+            self.calls += 1
+            time.sleep(0.06)
+            return '{"calls": [{"tool": "curator", "args": {"task": "find"}}]}'
+
+    slow = SlowProvider()
+    llm = FallbackLLM([slow], retries=0)
+    sid = repo.create_session("deadline")
+    tight = make_settings(tmp_path, chat_deadline_seconds=0.03)
+    svc = PlaylistService(repo, Searcher(repo, None), tight, sid, llm)
+    res = svc.chat("upbeat english songs", None)
+    assert res["type"] == "error"
+    assert "unavailable" in res["reply"]
+    assert slow.calls == 1  # stopped before step 2
+
+
+def test_gemini_temperature_and_embedder_retry_limits(tmp_path):
+    from backend.llm import GeminiEmbedder, GeminiProvider
+
+    settings = make_settings(tmp_path, gemini_api_key="dummy-key-for-init")
+    provider = GeminiProvider(settings)
+    embedder = GeminiEmbedder(settings)
+
+    # Verify Embedder HTTP client sets attempts=1 (no hidden SDK retry cascade)
+    emb_opts = embedder._client._api_client._http_options
+    prov_opts = provider._client._api_client._http_options
+    assert emb_opts.retry_options.attempts == 1
+    assert prov_opts.retry_options.attempts == 1
+
+    # Verify GeminiProvider passes temperature=0.2 in GenerateContentConfig
+    captured = {}
+
+    class DummyResp:
+        text = '{"ok": true}'
+
+    def fake_gen(**kwargs):
+        captured.update(kwargs)
+        return DummyResp()
+
+    provider._client.models.generate_content = fake_gen
+    assert provider.complete("sys", "usr") == '{"ok": true}'
+    assert captured["config"].temperature == 0.2

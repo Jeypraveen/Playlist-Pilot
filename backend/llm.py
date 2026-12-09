@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from collections.abc import Callable
 from typing import Protocol
 
@@ -50,7 +51,9 @@ class GeminiProvider:
             model=self._model,
             contents=user,
             config=self._types.GenerateContentConfig(
-                system_instruction=system, response_mime_type="application/json"
+                system_instruction=system,
+                response_mime_type="application/json",
+                temperature=0.2,
             ),
         )
         return response.text or ""
@@ -89,6 +92,24 @@ def parse_json(text: str) -> dict:
     return data
 
 
+def _http_status(exc: BaseException) -> int | None:
+    for attr in ("status_code", "code"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int) and 100 <= value <= 599:
+            return value
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    return status if isinstance(status, int) and 100 <= status <= 599 else None
+
+
+def is_retryable(exc: BaseException) -> bool:
+    """Retry 5xx, network/timeouts, JSON parse failures, 408 and 429; never permanent 4xx."""
+    status = _http_status(exc)
+    if status is not None and 400 <= status < 500:
+        return status in (408, 429)
+    return True
+
+
 class FallbackLLM:
     """Try each provider with retries, in order. `before_call` enforces the global cap."""
 
@@ -97,15 +118,33 @@ class FallbackLLM:
         providers: list[Provider],
         retries: int = 1,
         before_call: Callable[[], None] | None = None,
+        deadline_seconds: float | None = None,
     ):
         self.providers = providers
         self.retries = retries
         self.before_call = before_call
         self.used: list[str] = []
+        self._deadline: float | None = (
+            time.monotonic() + deadline_seconds
+            if deadline_seconds and deadline_seconds > 0
+            else None
+        )
+        self._demoted: set[str] = set()
+
+    def start_chat(self, deadline_seconds: float | None) -> None:
+        self._demoted.clear()
+        self._deadline = (
+            time.monotonic() + deadline_seconds
+            if deadline_seconds and deadline_seconds > 0
+            else None
+        )
 
     def generate(self, system: str, user: str) -> dict:
-        for provider in self.providers:
+        active = [p for p in self.providers if p.name not in self._demoted]
+        for provider in active:
             for attempt in range(self.retries + 1):
+                if self._deadline is not None and time.monotonic() >= self._deadline:
+                    raise LLMError("Chat deadline exceeded.")
                 if self.before_call:
                     self.before_call()
                 try:
@@ -116,6 +155,9 @@ class FallbackLLM:
                     log.warning(
                         "%s attempt %d failed: %s", provider.name, attempt + 1, type(exc).__name__
                     )
+                    if not is_retryable(exc):
+                        break
+            self._demoted.add(provider.name)
         raise LLMError("No AI provider returned a usable answer.")
 
 
@@ -145,7 +187,10 @@ class GeminiEmbedder:
         self.model_id = f"{self._model}:{self._dimensions}"
         self._client = genai.Client(
             api_key=settings.gemini_api_key.get_secret_value(),
-            http_options=types.HttpOptions(timeout=int(settings.llm_timeout_seconds * 1000)),
+            http_options=types.HttpOptions(
+                timeout=int(settings.llm_timeout_seconds * 1000),
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
         )
 
     def embed(self, texts: list[str]) -> list[list[float]]:

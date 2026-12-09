@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     llm_timeout_seconds: float = 20.0
     llm_retries: int = 1
+    chat_deadline_seconds: float = 45.0
 
     admin_api_key: SecretStr | None = None
 

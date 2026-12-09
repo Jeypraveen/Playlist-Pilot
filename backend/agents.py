@@ -5,6 +5,7 @@ Tools only read or build an in-memory proposal; nothing here saves to the databa
 """
 
 import json
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
@@ -13,7 +14,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
 from . import models as m
-from .llm import LLM
+from .llm import LLM, LLMError
 from .operations import (
     OperationContext,
     OperationError,
@@ -109,6 +110,7 @@ class Run:
     pending_question: dict | None = None
     can_undo: bool = False
     max_steps: int = 6
+    deadline: float | None = None
     steps: int = 0
     log: list[dict] = field(default_factory=list)
     observations: list[dict] = field(default_factory=list)
@@ -353,6 +355,8 @@ def step(run: Run, agent: str) -> str:
     if run.steps >= run.max_steps:
         run.record(agent, "stop", f"step limit of {run.max_steps} reached")
         return run.finish("step_limit")
+    if run.deadline is not None and time.monotonic() >= run.deadline:
+        raise LLMError("Chat deadline exceeded.")
     run.steps += 1
     system = SHARED_RULES.format(bot=run.bot_name) + PROMPTS[agent]
     reply = run.llm.generate(system, context(run))
@@ -469,6 +473,11 @@ def new_run(
         default_size=settings.default_playlist_size,
         max_size=settings.max_playlist_size,
     )
+    deadline = (
+        time.monotonic() + settings.chat_deadline_seconds
+        if settings.chat_deadline_seconds and settings.chat_deadline_seconds > 0
+        else None
+    )
     return Run(
         llm=llm,
         ops=ops,
@@ -477,5 +486,6 @@ def new_run(
         working=working or base or empty_state(),
         bot_name=settings.bot_name,
         max_steps=settings.max_agent_steps,
+        deadline=deadline,
         **extra,
     )
