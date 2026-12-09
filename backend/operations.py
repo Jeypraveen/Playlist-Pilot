@@ -203,6 +203,42 @@ def requested_length(message: str, max_size: int = 50, is_new: bool = True) -> m
     return None
 
 
+def query_in_message(query: str, message: str) -> bool:
+    """True only when a searched song title actually came from the user's message."""
+    wanted, text = base_title(query), utils.default_process(message)
+    if not wanted or not text:
+        return False
+    if len(wanted) < 5:
+        return f" {wanted} " in f" {text} "
+    return len(text) >= max(len(wanted) - 2, 4) and fuzz.partial_ratio(wanted, text) >= 78
+
+
+def is_similarity_request(message: str) -> bool:
+    text = message.lower()
+    has_like = bool(
+        re.search(
+            rf"{_B_LEFT}(?:like|similar to|feel like|sounds? like|como|estilo|"
+            rf"மாதிரி|போல|maari|madhiri){_B_RIGHT}",
+            text,
+        )
+    )
+    has_direct_add = bool(
+        re.search(rf"{_B_LEFT}(?:add|include|put|a[ñn]ade|agrega|சேர்){_B_RIGHT}", text)
+    )
+    return has_like and not has_direct_add
+
+
+def wants_collection(message: str) -> bool:
+    text = message.lower()
+    return bool(
+        re.search(
+            rf"{_B_LEFT}(?:playlist|mix|list|lista|பட்டியல்|songs|tracks|canciones|"
+            rf"temas|பாடல்கள்|பாட்டுகள்){_B_RIGHT}",
+            text,
+        )
+    )
+
+
 def total_seconds(state: dict, songs: dict[int, dict]) -> int:
     return sum(songs[i["song_id"]]["duration_sec"] for i in state["items"])
 
@@ -215,7 +251,8 @@ class OperationContext:
     default_size: int = 10
     max_size: int = 50
     seen_ids: set[int] = field(default_factory=set)  # ids returned by tools in this run
-    named_ids: set[int] = field(default_factory=set)  # ids found by a title lookup
+    named_ids: set[int] = field(default_factory=set)  # ids found by a user-typed title lookup
+    reference_ids: set[int] = field(default_factory=set)  # ids used as similar_songs seeds
     notes: list[str] = field(default_factory=list)
     songs: dict[int, dict] = field(default_factory=dict)
 
@@ -293,8 +330,11 @@ def add_songs(state: dict, op: m.AddSongs, ctx: OperationContext) -> None:
                 continue
             state["brief"]["languages"] = sorted(allowed | {song["language"]})
             allowed.add(song["language"])
-        # A title lookup means the user asked for that song.
-        asked = named or choice.requested_by_user or looked_up
+        # Protect songs the user explicitly asked to include, not model-picked or style-seed tracks.
+        is_ref = song["id"] in ctx.reference_ids or is_similarity_request(ctx.message)
+        asked = (named or choice.requested_by_user or looked_up) and not (
+            is_ref and not choice.requested_by_user
+        )
         added_by = "user" if asked else "mood"
         state["items"].append(_item(song, ctx, added_by, choice.reason))
         present.add(song["id"])

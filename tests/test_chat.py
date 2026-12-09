@@ -541,3 +541,63 @@ def test_edit_delta_count_does_not_shrink_playlist(client):
     )
     result = client.chat("add 2 fast songs", pid)
     assert len(result["draft"]["items"]) == 8
+
+
+def test_model_chosen_title_lookups_are_not_marked_user_added(client):
+    picked = ["Urvasi Urvasi", "Mustafa Mustafa", "Rowdy Baby"]
+    client.llm.script(
+        delegate("curator"),
+        calls(*[call("search_catalog", title=t) for t in picked]),
+        lambda d: calls(
+            call(
+                "propose_changes",
+                ops=[
+                    {"op": "rename", "name": "90s Tamil Dance"},
+                    {"op": "add_songs", "songs": [{"song_id": i} for i in found_ids(d)[:3]]},
+                ],
+                new_playlist=True,
+                brief={"languages": ["tamil"], "moods": [], "description": ""},
+            )
+        ),
+    )
+    created = client.chat("90s tamil dance hits")
+    assert len(created["draft"]["items"]) == 10
+    assert all(i["added_by"] == "mood" for i in created["draft"]["items"])
+    pid = client.approve().json()["id"]
+
+    # Removing a single track or adjusting bass works without false user-song protection.
+    first_id = client.get(f"/playlists/{pid}").json()["items"][0]["song_id"]
+    removed = client.edit(pid, "drop the first one", {"op": "remove_songs", "song_ids": [first_id]})
+    assert not removed["draft"]["diff"]["protected_removals"]
+    assert not removed["draft"]["diff"]["needs_confirmation"]
+    client.delete("/draft")
+
+    bass = client.edit(
+        pid, "less bass", {"op": "adjust_sound", "attribute": "bass", "direction": "less"}
+    )
+    assert bass["type"] == "edit" and bass["draft"] is not None
+
+
+def test_songs_like_reference_fills_playlist_without_locking_seed(client):
+    client.llm.script(
+        delegate("curator"),
+        calls(
+            call("search_catalog", title="Blinding Lights"),
+            call("similar_songs", song_id=1, limit=4),
+        ),
+        lambda d: calls(
+            call(
+                "propose_changes",
+                ops=[
+                    {"op": "rename", "name": "Like Blinding Lights"},
+                    {"op": "add_songs", "songs": [{"song_id": 1}]},
+                ],
+                new_playlist=True,
+                brief={"languages": ["english"], "moods": [], "description": ""},
+            )
+        ),
+    )
+    result = client.chat("songs that feel like Blinding Lights")
+    assert len(result["draft"]["items"]) == 10
+    seed = next(i for i in result["draft"]["items"] if i["song_id"] == 1)
+    assert seed["added_by"] == "mood"

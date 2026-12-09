@@ -21,7 +21,9 @@ from .operations import (
     diff,
     empty_state,
     languages_in,
+    query_in_message,
     requested_length,
+    wants_collection,
 )
 from .search import load_profile
 
@@ -176,7 +178,7 @@ def search_catalog(run: Run, args: dict) -> tuple[str, str]:
         parsed.languages = permitted or ([] if named_lookup else allowed)
     result = run.ops.searcher.search(parsed, run.ops.profile)
     run.ops.seen_ids |= {s["id"] for s in result["songs"]}
-    if parsed.title:
+    if parsed.title and query_in_message(parsed.title, run.ops.message):
         run.ops.named_ids |= {s["id"] for s in result["songs"][:1]}  # best match only
     if result["not_found"]:
         run.not_found.append(result["not_found"])
@@ -206,6 +208,7 @@ def similar_songs(run: Run, args: dict) -> tuple[str, str]:
     songs = run.ops.searcher.similar(
         song, run.ops.profile, parsed.limit, run.working["brief"]["languages"]
     )
+    run.ops.reference_ids.add(parsed.song_id)
     run.ops.seen_ids |= {s["id"] for s in songs}
     run.observe("similar_songs", {"to": song["title"], "songs": [song_brief(s) for s in songs]})
     return "searched", f"{len(songs)} similar song(s)"
@@ -233,7 +236,10 @@ def propose_changes(run: Run, args: dict) -> tuple[str, str]:
             fill is None
             and is_new
             and len(new["items"]) < run.ops.default_size
-            and not any(i["added_by"] == "user" for i in new["items"])
+            and (
+                not any(i["added_by"] == "user" for i in new["items"])
+                or wants_collection(run.ops.message)
+            )
         ):
             fill = m.SetLength(op="set_length", count=run.ops.default_size)
         if fill is not None:
