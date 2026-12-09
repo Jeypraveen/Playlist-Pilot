@@ -728,3 +728,26 @@ def test_unclear_or_conflicting_language_asks_one_question_without_guessing(clie
     assert resolved["type"] == "create"
     assert {i["language"] for i in resolved["draft"]["items"]} == {"spanish"}
     client.delete("/draft")
+
+
+def test_can_undo_is_false_when_parent_version_was_pruned(tmp_path, llm):
+    from fastapi.testclient import TestClient
+
+    from backend.main import create_app
+
+    from .conftest import make_settings
+
+    app = create_app(
+        make_settings(tmp_path, max_versions_per_playlist=3), llm=llm, use_real_ai=False
+    )
+    with TestClient(app) as http:
+        c = Client(http, llm)
+        pid = c.post("/playlists", {"name": "V"}).json()["id"]
+        for n in range(5):
+            c.patch(f"/playlists/{pid}", {"name": f"V{n}"})
+        c.post(f"/playlists/{pid}/undo")
+        c.post(f"/playlists/{pid}/undo")
+        # Branching from an old version causes add_version to prune that parent version.
+        view = c.patch(f"/playlists/{pid}", {"name": "Branched"}).json()
+        assert view["can_undo"] is False
+        assert c.post(f"/playlists/{pid}/undo").status_code == 409

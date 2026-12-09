@@ -82,11 +82,16 @@ class PlaylistService:
         playlist = self._owned(playlist_id)
         items = self.repo.items(playlist_id)
         version = self.repo.version(playlist_id, playlist["current_version"])
+        parent = (
+            version
+            and version["parent_no"]
+            and self.repo.version(playlist_id, version["parent_no"])
+        )
         return {
             "id": playlist_id,
             "name": playlist["name"],
             "version": playlist["current_version"],
-            "can_undo": bool(version and version["parent_no"]),
+            "can_undo": bool(parent),
             "total_seconds": total_seconds({"items": items}, self.songs),
             "items": self._items_view(items),
         }
