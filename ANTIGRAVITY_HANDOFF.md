@@ -70,5 +70,33 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
 
 ---
 
-## Next Stage
-- **A5:** Re-test live en/es/ta chat (especially Tamil after A3-1 fix) and Groq fallback, and build `data/embeddings.sql`. Also confirm user's final decisions on **F2** (two playlists) and **F6** (Tamil singers).
+## Stage A5 — Live Models, Groq Fallback & Precomputed Embeddings (Completed)
+
+- **Date:** 2026-12-09
+- **Approved Decisions Recorded:**
+  - **F2 → option (b):** Keep one playlist per message; limit documented in `README.md`; `SUPERVISOR_TOOLS` instructs Mood to ask which playlist to work on first.
+  - **F6 → option (b):** Keep current schema (Tamil composer in `artist`); limit documented in `README.md`.
+- **Pre-checks:**
+  - `.\.venv\Scripts\pytest.exe`: **74 passed in 13.12s**
+  - `.\.venv\Scripts\ruff.exe check .`: **All checks passed!**
+  - `.\.venv\Scripts\python.exe scripts/scan_secrets.py`: **No secrets found.**
+- **Precomputed Embeddings (`e0d11fa`):**
+  - Reset local DB and ran `scripts/build_embeddings.py` with batch pacing (`batch_pause=1.0`, `retry_delays=(2.0, 4.0)`): **100/100 songs embedded** with zero `429` errors; committed `data/embeddings.sql` (100 rows).
+  - Verified fresh DB seeds all 100 embeddings and server startup logs `embedded 0 song(s)` with no `httpx2` INFO noise.
+- **Live Chat (3x each, fresh session per run, zero `ops: Field required` errors across all 10 live runs):**
+  - **English** (`"rainy night drive, sad but not too slow"`): **3/3 PASS** (`create`, 3 steps each; `20.23s` [5 songs], `20.20s` [10 songs, 1 Gemini `ServerError` retry], `17.92s` [10 songs, 2 Gemini `JSONDecodeError` -> Groq fallback]).
+  - **Spanish** (`"hazme una lista de fiesta en español de 6 canciones"`): **3/3 PASS** (`create`, 3 steps, 6 Spanish songs each; `12.75s`, `7.17s`, `30.96s`).
+  - **Tamil (reported separately)** (`"மழை இரவுக்கு அமைதியான தமிழ் பாடல்கள் 5 வேண்டும்"`): **3/3 valid Tamil `create` previews in 3 steps; 2/3 exact 5-song count**:
+    - Run 1 (`9.81s`): **PARTIAL FAIL (count mismatch: 10 Tamil songs instead of 5)** — hit 2 Gemini `ServerError`s -> Groq fallback; Editor omitted `set_length`, so `propose_changes` auto-filled to `default_size=10`.
+    - Run 2 (`15.30s`): **PASS** (5 Tamil songs, `rename, add_songs, set_length`).
+    - Run 3 (`13.48s`): **PASS** (5 Tamil songs, `rename, add_songs, set_length`).
+- **Groq Fallback Re-verification:**
+  - Temporary `GEMINI_MODEL=gemini-invalid-model-test` env override (`.env` verified intact at `gemini-3.5-flash-lite` / `openai/gpt-oss-120b`): **PASS** (`create`, 3 steps, 5 English songs, `5.60s`).
+- **Updated:** `API_VERIFICATION.md` and `ANTIGRAVITY_HANDOFF.md`.
+
+---
+
+## Next Stage (Paused after A5 as instructed)
+- **A6:** Verify catalog songs and Spanish/Tamil text with the user; check "The Nights" (Avicii) and "Hukum" (Anirudh) before adding them (`F5`); mark songs `verified=1` only after user confirmation. (Then rebuild `data/embeddings.sql` if `data/seed.sql` changes.)
+- **A7:** Check provider quotas, then run `python scripts/evaluate.py --mode both --delay 8`.
+- **A8:** Update `README.md`, add GitHub Actions CI, run secret scan, and push to private GitHub repo only after user approval.

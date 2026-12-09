@@ -35,14 +35,50 @@
 
 ---
 
-## 4. Not Tested Here
+## 4. Stage A5 Re-Verification (After A4 Fixes & `data/embeddings.sql`, 2026-12-09)
+
+### 4.1 Precomputed Embeddings (`data/embeddings.sql`)
+- Reset local DB (`scripts/reset_db.py --yes`), ran `python scripts/build_embeddings.py` with batch pacing (`batch_pause=1.0`, `retry_delays=(2.0, 4.0)`):
+  - **PASS** — `embedded 100 song(s)` with zero `429` errors; `wrote embeddings.sql (100 rows)`.
+- Re-tested fresh DB seed (`scripts/reset_db.py --yes`): `100/100` rows seeded with embeddings; live server startup logged `embedded 0 song(s)` (zero startup embedding API calls) and zero `httpx2` INFO noise.
+
+### 4.2 English & Spanish Live Chat (3 Runs Each, Fresh Session Per Run)
+
+| Language | Run | Outcome | Steps | Time | Songs / Languages | Notes |
+|---|---|---|---|---|---|---|
+| English (`"rainy night drive, sad but not too slow"`) | 1 | **PASS** | 3 | `20.23s` | 5 (`en/es/ta`) | `create`, `ops: rename, add_songs, set_length`, loosened mood |
+| English (`"rainy night drive, sad but not too slow"`) | 2 | **PASS** | 3 | `20.20s` | 10 (`en/es/ta`) | `create`, `ops: rename, add_songs`, loosened mood; recovered from 1 transient Gemini `ServerError` |
+| English (`"rainy night drive, sad but not too slow"`) | 3 | **PASS** | 3 | `17.92s` | 10 (`en/es/ta`) | `create`, `ops: rename, add_songs`, loosened mood; 2 Gemini `JSONDecodeError`s fell back transparently to Groq |
+| Spanish (`"hazme una lista de fiesta en español de 6 canciones"`) | 1 | **PASS** | 3 | `12.75s` | 6 (`spanish`) | `create`, `ops: rename, add_songs, set_length` |
+| Spanish (`"hazme una lista de fiesta en español de 6 canciones"`) | 2 | **PASS** | 3 | `7.17s` | 6 (`spanish`) | `create`, `ops: rename, add_songs, set_length` |
+| Spanish (`"hazme una lista de fiesta en español de 6 canciones"`) | 3 | **PASS** | 3 | `30.96s` | 6 (`spanish`) | `create`, `ops: rename, add_songs, set_length` |
+
+### 4.3 Tamil Live Chat — Separate Report (3 Runs, Fresh Session Per Run)
+Prompt: `"மழை இரவுக்கு அமைதியான தமிழ் பாடல்கள் 5 வேண்டும்"` (5 calm Tamil songs for a rainy night).
+Previously (pre-A4), Tamil failed (`type: nothing`, 0 songs) due to `ops: Field required`.
+
+| Run | Outcome | Steps | Time | Songs / Languages | Failure / Notes |
+|---|---|---|---|---|---|
+| 1 | **PARTIAL FAIL (count mismatch)** | 3 | `9.81s` | **10** (`tamil`) instead of 5 | `create` succeeded in Tamil with zero `ops` errors, but hit 2 Gemini `ServerError`s -> Groq fallback; Editor omitted `set_length`, so `propose_changes` auto-filled from 5 to `default_size=10`. |
+| 2 | **PASS** | 3 | `15.30s` | **5** (`tamil`) | `create`, `ops: rename, add_songs, set_length`, loosened mood |
+| 3 | **PASS** | 3 | `13.48s` | **5** (`tamil`) | `create`, `ops: rename, add_songs, set_length`, loosened mood |
+
+- **Tamil Summary:** **3/3** created valid Tamil previews in **3 steps** (0 `ops: Field required` errors, 0 `type: nothing` failures); **2/3** matched the requested exact count of 5 songs (Run 1 returned 10 songs when `set_length` was omitted).
+
+### 4.4 Groq Fallback Re-Verification
+- Started server with temporary env override `GEMINI_MODEL=gemini-invalid-model-test` (`.env` kept intact at `GEMINI_MODEL=gemini-3.5-flash-lite`, verified via `get_settings()`).
+- Prompt: `"make a 5 song upbeat english playlist"`.
+- **PASS** — `type: create`, **3 steps**, **5 English songs** (`ops: rename, add_songs, set_length`), **`5.60s`**. Logs confirmed Gemini failed twice (`ClientError`) on all 3 steps and `FallbackLLM` fell back cleanly to Groq (`openai/gpt-oss-120b`).
+
+---
+
+## 5. Not Tested Yet
 - Full 50-message evaluation (`scripts/evaluate.py --mode both --delay 8`) — scheduled for Stage A7.
-- Building and committing `data/embeddings.sql` — scheduled for Stage A5.
 - Song catalog accuracy and Spanish/Tamil wording verification — scheduled for Stage A6.
 - Multi-turn edits, approve/undo flows against live LLM, and `frontend/app.js` in browser.
 
 ---
 
-## 5. Failure Explanations (No Code Changed Yet)
-1. **Tamil chat failure & Editor step-3 failures (`ops: Field required`):** `gemini-3.5-flash-lite` sometimes calls `propose_changes` without `args.ops` (e.g., flattening fields onto the call object or omitting `ops`), and `backend/agents.py` records failed calls in `run.seen_calls`, causing a repeated invalid call to skip and immediately terminate with `nothing`.
-2. **Cold-start `warm_embeddings` 429:** `backend/search.py:sync_embeddings` sends back-to-back 50-song `batchEmbedContents` requests with no pacing or `429` retry/backoff.
+## 6. Historical Pre-A4 Failure Notes (Resolved in A4)
+1. **Tamil chat failure & Editor step-3 failures (`ops: Field required`):** Fixed in A4 (`a00b740`) by clarifying `EDITOR_TOOLS` and normalizing flattened tool-call arguments; zero `ops: Field required` errors occurred across all 10 Stage A5 live runs.
+2. **Cold-start `warm_embeddings` 429:** Fixed in A4 (`a00b740`) with batch pacing + backoff retry and resolved in A5 (`e0d11fa`) by precomputing `data/embeddings.sql`.
