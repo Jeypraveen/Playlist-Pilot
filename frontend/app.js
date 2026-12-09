@@ -1,8 +1,7 @@
 "use strict";
-// Set the deployed backend URL here (no keys belong in this file).
-const API = ["localhost", "127.0.0.1"].includes(location.hostname)
-  ? "http://localhost:8000"
-  : "https://playlist-pilot.onrender.com";
+const cfg = window.APP_CONFIG || {};
+const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
+const API = isLocal ? (cfg.LOCAL_API_URL || "http://localhost:8000") : (cfg.DEPLOYED_API_URL || "");
 
 const $ = (id) => document.getElementById(id);
 let token = localStorage.getItem("pp_session");
@@ -27,6 +26,9 @@ async function newSession() {
 }
 
 async function api(method, path, body, retried = false) {
+  if (!API) {
+    throw new Error("Backend API URL is not configured in frontend/config.js.");
+  }
   const headers = { "Content-Type": "application/json" };
   if (token) headers["X-Session-Token"] = token;
   const res = await fetch(API + path, {

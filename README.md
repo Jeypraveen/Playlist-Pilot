@@ -82,8 +82,9 @@ one is removed if that fails.
 `GEMINI_API_KEY`, `GROQ_API_KEY`, `ALLOWED_ORIGINS` (for example `https://yourname.github.io`,
 with no path) and optionally `ADMIN_API_KEY` in the dashboard.
 
-**Frontend (GitHub Pages):** set your Render URL in `frontend/app.js`, then publish the
-`frontend/` folder with a Pages GitHub Actions workflow (not written yet).
+**Frontend (GitHub Pages):** set your Render URL (`DEPLOYED_API_URL`) in `frontend/config.js`
+only after your Render service exists, then publish the `frontend/` folder with a Pages GitHub
+Actions workflow (not written yet).
 
 ## Privacy
 Messages are sent to Google Gemini and Groq. The UI tells visitors not to enter personal
@@ -106,3 +107,7 @@ information. The browser stores only a random session token.
 - Language detection is a word list with typo tolerance, and can miss unusual spellings.
 - Per-IP limits depend on `TRUSTED_PROXY_HOPS` matching the host; verify after deploying.
 - No login: losing the session token loses access to its playlists.
+- **One playlist per message (F2):** Mood can handle multiple tasks on one playlist per message,
+  but cannot edit two different playlists or open a saved playlist by name in one message.
+- **Tamil film songs list composer as artist (F6):** playback singers are not stored separately,
+  so searching for or blocking a Tamil playback singer by name is not supported yet.

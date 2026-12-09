@@ -3,13 +3,14 @@
 import hashlib
 import logging
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
 from rapidfuzz import fuzz, utils
 
-from .llm import Embedder
+from .llm import Embedder, LimitError
 from .models import SearchArgs
 from .repository import Repository
 
@@ -29,6 +30,10 @@ def artist_names(artist: str) -> set[str]:
 
 def base_title(title: str) -> str:
     return utils.default_process(re.sub(r"\(.*?\)", "", title))
+
+
+def mood_tags(mood: str) -> set[str]:
+    return {tag.strip().lower() for tag in mood.split(",") if tag.strip()}
 
 
 def title_score(query: str, title: str) -> float:
@@ -95,19 +100,48 @@ def to_blob(vector: list[float]) -> bytes:
     return (array / norm if norm else array).tobytes()
 
 
+def _embed_batch_with_retry(
+    embedder: Embedder,
+    texts: list[str],
+    before_call: Callable[[], None] | None,
+    retry_delays: tuple[float, ...],
+) -> list[list[float]]:
+    for attempt in range(len(retry_delays) + 1):
+        if before_call:
+            before_call()
+        try:
+            vectors = embedder.embed(texts)
+        except LimitError:
+            raise
+        except Exception:
+            if attempt >= len(retry_delays):
+                raise
+            if retry_delays[attempt] > 0:
+                time.sleep(retry_delays[attempt])
+            continue
+        if len(vectors) != len(texts):
+            raise ValueError("embedding count mismatch")
+        return vectors
+    raise RuntimeError("unreachable")
+
+
 def sync_embeddings(
-    repo: Repository, embedder: Embedder, before_call: Callable[[], None] | None = None
+    repo: Repository,
+    embedder: Embedder,
+    before_call: Callable[[], None] | None = None,
+    batch_pause: float = 1.0,
+    retry_delays: tuple[float, ...] = (2.0, 4.0),
 ) -> int:
     """Embed songs that have no vector or whose text or model changed."""
     keys = repo.embedding_keys()
     stale = [s for s in repo.all_songs() if keys[s["id"]] != embedding_key(embedder.model_id, s)]
     for start in range(0, len(stale), 50):
+        if start > 0 and batch_pause > 0:
+            time.sleep(batch_pause)
         batch = stale[start : start + 50]
-        if before_call:
-            before_call()
-        vectors = embedder.embed([document_text(s) for s in batch])
-        if len(vectors) != len(batch):
-            raise ValueError("embedding count mismatch")
+        vectors = _embed_batch_with_retry(
+            embedder, [document_text(s) for s in batch], before_call, retry_delays
+        )
         with repo.transaction():
             for song, vector in zip(batch, vectors, strict=True):
                 repo.set_embedding(
@@ -187,7 +221,7 @@ class Searcher:
 
         def score(song: dict) -> float:
             value = relevance.get(song["id"], 0.0)
-            value += 0.3 * len(wanted & set(song["mood"].split(",")))
+            value += 0.3 * len(wanted & mood_tags(song["mood"]))
             if song["id"] in profile.liked_ids:
                 value += 0.25
             if primary_artist(song["artist"]).lower() in profile.liked_artists:
@@ -218,7 +252,8 @@ class Searcher:
                 args.languages, filters["tempo"], filters["bass"], filters["vocals"]
             )
             if filters["mood"]:
-                rows = [r for r in rows if filters["mood"].lower() in r["mood"].split(",")]
+                wanted_mood = filters["mood"].strip().lower()
+                rows = [r for r in rows if wanted_mood in mood_tags(r["mood"])]
             have = {s["id"] for s in found} | set(exclude)
             found += self.rank(
                 [r for r in rows if r["id"] not in have],
@@ -274,12 +309,12 @@ class Searcher:
             if r["id"] != song["id"] and r["id"] not in exclude
         ]
         known = self.vectors()
-        moods = set(song["mood"].split(","))
+        moods = mood_tags(song["mood"])
         ordered = self.rank(rows, profile)
         position = {s["id"]: i for i, s in enumerate(ordered)}
 
         def score(other: dict) -> float:
-            value = len(moods & set(other["mood"].split(","))) * 0.3
+            value = len(moods & mood_tags(other["mood"])) * 0.3
             value += 0.2 * (other["tempo"] == song["tempo"]) + 0.2 * (other["bass"] == song["bass"])
             if song["id"] in known and other["id"] in known:
                 value += float(known[song["id"]] @ known[other["id"]])

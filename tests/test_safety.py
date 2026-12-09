@@ -244,3 +244,73 @@ def test_secret_never_in_responses(tmp_path, llm):
         client = Client(http, llm)
         text = "".join(client.get(p).text for p in ("/config", "/health", "/profile", "/logs"))
     assert "FAKE-" not in text and "FAKE-" not in repr(settings)
+
+
+def test_sync_embeddings_retries_on_transient_error(repo):
+    class FlakyEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("429 Too Many Requests")
+            return [[1.0, float("bass" in t.lower()), float(len(t) % 7)] for t in texts]
+
+    embedder = FlakyEmbedder()
+    assert sync_embeddings(repo, embedder, batch_pause=0.0, retry_delays=(0.0,)) == 100
+    assert embedder.calls == 3
+    assert len(repo.song_embeddings()) == 100
+
+    # LimitError must propagate immediately without retrying.
+    calls_seen = 0
+
+    def exhausted():
+        nonlocal calls_seen
+        calls_seen += 1
+        raise LimitError("quota")
+
+    class NewEmbedder(FakeEmbedder):
+        model_id = "new:3"
+
+    with pytest.raises(LimitError):
+        sync_embeddings(
+            repo, NewEmbedder(), before_call=exhausted, batch_pause=0.0, retry_delays=(0.0, 0.0)
+        )
+    assert calls_seen == 1
+
+
+def test_mood_tags_ignore_whitespace(repo):
+    song_id = repo.insert_song(
+        {
+            "title": "Whitespace Mood Track",
+            "artist": "Test Artist",
+            "language": "english",
+            "duration_sec": 180,
+            "mood": "sad, chill",
+            "tempo": "slow",
+            "bass": "low",
+            "vocals": "male",
+            "description": "spaced tags",
+            "added_source": "admin",
+            "verified": 0,
+        }
+    )
+    found = Searcher(repo, None).search(SearchArgs(mood="chill", limit=25), Profile())["songs"]
+    assert any(s["id"] == song_id for s in found)
+
+
+def test_frontend_config_has_no_hardcoded_render_url():
+    from .conftest import ROOT_DIR
+
+    config_js = (ROOT_DIR / "frontend" / "config.js").read_text(encoding="utf-8")
+    app_js = (ROOT_DIR / "frontend" / "app.js").read_text(encoding="utf-8")
+    index_html = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert "APP_CONFIG" in config_js
+    assert "playlist-pilot.onrender.com" not in app_js
+    assert "playlist-pilot.onrender.com" not in config_js
+    assert index_html.index('src="config.js"') < index_html.index('src="app.js"')
+
+
+def test_httpx2_loggers_are_silenced():
+    import logging
+
+    assert logging.getLogger("httpx2").level == logging.WARNING
+    assert logging.getLogger("httpcore2").level == logging.WARNING

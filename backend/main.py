@@ -20,7 +20,7 @@ from .services import AppError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 # HTTP client loggers can print request details; keep them quiet.
-for noisy in ("httpx", "httpcore", "google_genai", "groq"):
+for noisy in ("httpx", "httpcore", "httpx2", "httpcore2", "google_genai", "groq"):
     logging.getLogger(noisy).setLevel(logging.WARNING)
 log = logging.getLogger("pilot")
 

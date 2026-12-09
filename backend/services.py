@@ -283,18 +283,23 @@ class PlaylistService:
             )
         playlist = self._owned(playlist_id) if playlist_id else None
         language = messages.detect_language(message)
-        command = messages.command_for(message)
+        draft = self.repo.draft(self.sid)
+        pending = self.repo.pending_question(self.sid)
+        matching_draft = draft if draft and draft["playlist_id"] == playlist_id else None
+        command = messages.command_for(message, allow_confirm=bool(matching_draft and not pending))
         if command:
             return self._command(command, playlist_id, language, message)
 
-        draft = self.repo.draft(self.sid)
         if draft and draft["playlist_id"] != playlist_id:
-            draft = None
+            return self._reply(
+                message,
+                messages.say(language, "pending_draft", name=self._draft_label(draft)),
+                "nothing",
+            )
         base = self._state(playlist) if playlist else None
-        working = self._prune(draft["state"]) if draft else None
+        working = self._prune(matching_draft["state"]) if matching_draft else None
         if not self.llm:
             return self._reply(message, messages.say(language, "ai_down"), "error")
-        pending = self.repo.pending_question(self.sid)
         run = new_run(
             self.llm,
             self.searcher,
@@ -320,7 +325,9 @@ class PlaylistService:
             return self._reply(message, messages.say(language, key), "error", run.log)
         self.repo.clear_pending_question(self.sid)
         self.repo.add_log(self.sid, run.log)
-        return self._finish_chat(run, message, playlist, run.reply_language or language, draft)
+        return self._finish_chat(
+            run, message, playlist, run.reply_language or language, matching_draft
+        )
 
     def _finish_chat(
         self, run, message: str, playlist: dict | None, language: str, draft: dict | None
@@ -388,8 +395,18 @@ class PlaylistService:
         state = self._prune(self._parent_version(playlist_id)["state"])
         self.repo.save_draft(self.sid, playlist_id, playlist["current_version"], "undo", state, [])
 
+    @staticmethod
+    def _draft_label(draft: dict) -> str:
+        return draft["state"].get("name") or "New playlist"
+
     def _command(self, command: str, playlist_id: int | None, language: str, message: str) -> dict:
         draft = self.repo.draft(self.sid)
+        if draft and draft["playlist_id"] != playlist_id:
+            return self._reply(
+                message,
+                messages.say(language, "pending_draft", name=self._draft_label(draft)),
+                "nothing",
+            )
         try:
             if command == "approve":
                 saved = self.approve(confirm_destructive=False)
@@ -459,6 +476,14 @@ class PlaylistService:
         if song_id not in self.songs:
             raise not_found("Song")
         playlist = self._owned(playlist_id) if playlist_id else None
+        if playlist and kind in ("wrong_song", "block_artist"):
+            draft = self.repo.draft(self.sid)
+            if draft and draft["playlist_id"] != playlist["id"]:
+                raise AppError(
+                    409,
+                    "pending_draft_exists",
+                    messages.say("en", "pending_draft", name=self._draft_label(draft)),
+                )
         song = self.songs[song_id]
         self.repo.add_feedback(self.sid, kind, song_id, song["artist"])
         if playlist and kind in ("wrong_song", "block_artist"):

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from rapidfuzz import fuzz, utils
 
 from . import models as m
-from .search import Profile, Searcher, artist_score, base_title, primary_artist
+from .search import Profile, Searcher, artist_score, base_title, mood_tags, primary_artist
 
 LEVELS = {"tempo": ["slow", "medium", "fast"], "bass": ["low", "medium", "high"]}
 LANGUAGE_WORDS = {
@@ -107,7 +107,6 @@ def _require_present(state: dict, song_id: int) -> int:
 
 # --- one function per operation -----------------------------------------------
 def add_songs(state: dict, op: m.AddSongs, ctx: OperationContext) -> None:
-    had_songs = bool(state["items"])
     allowed = set(
         state["brief"]["languages"] or {ctx.songs[i["song_id"]]["language"] for i in state["items"]}
     )
@@ -133,8 +132,8 @@ def add_songs(state: dict, op: m.AddSongs, ctx: OperationContext) -> None:
                 continue
             state["brief"]["languages"] = sorted(allowed | {song["language"]})
             allowed.add(song["language"])
-        # A title lookup while editing means the user asked for that song.
-        asked = named or choice.requested_by_user or (looked_up and had_songs)
+        # A title lookup means the user asked for that song.
+        asked = named or choice.requested_by_user or looked_up
         added_by = "user" if asked else "mood"
         state["items"].append(_item(song, ctx, added_by, choice.reason))
         present.add(song["id"])
@@ -157,7 +156,7 @@ def remove_songs(state: dict, op: m.RemoveSongs, ctx: OperationContext) -> None:
                 not f.tempo or song["tempo"] == f.tempo,
                 not f.bass or song["bass"] == f.bass,
                 not f.language or song["language"] == f.language,
-                not f.mood or f.mood.lower() in song["mood"].split(","),
+                not f.mood or f.mood.strip().lower() in mood_tags(song["mood"]),
                 not f.artist or artist_score(f.artist, song["artist"]) >= 85,
             )
         )

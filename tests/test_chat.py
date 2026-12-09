@@ -340,3 +340,124 @@ def test_misspelled_language_and_song_requests_still_work(client):
     assert client.edit(pid, "cambia a tamill", {"op": "change_language", "languages": ["tamil"]})[
         "draft"
     ]
+
+
+@pytest.mark.parametrize("phrase", ["save", "yes", "ok save it", "guardar", "சேமி"])
+def test_confirm_phrases_save_draft_without_llm(client, phrase):
+    pid = client.make_playlist(4)["id"]
+    client.edit(pid, "rename", {"op": "rename", "name": "Saved Name"})
+    asked = len(client.llm.prompts)
+    result = client.chat(phrase, pid)
+    assert result["type"] == "approved"
+    assert len(client.llm.prompts) == asked
+    assert client.get(f"/playlists/{pid}").json()["name"] == "Saved Name"
+
+
+def test_confirm_phrase_needs_open_draft_and_no_pending_question(client):
+    pid = client.make_playlist(4)["id"]
+    # Without a draft, "yes" goes to the LLM instead of returning no_draft.
+    client.llm.script(calls(call("ask_user", question="What would you like to change?")))
+    assert client.chat("yes", pid)["type"] == "question"
+    # With a pending question, "yes" still goes to the LLM.
+    client.llm.script(delegate("editor"), propose({"op": "rename", "name": "Answered"}))
+    assert client.chat("yes", pid)["draft"]["name"] == "Answered"
+    # Destructive drafts still cannot be saved by a confirm phrase.
+    client.delete("/draft")
+    client.post(f"/playlists/{pid}/items", {"song_id": 11})
+    client.edit(pid, "remove slow", {"op": "remove_songs", "filter": {"tempo": "slow"}})
+    assert client.chat("save", pid)["type"] == "nothing"
+
+
+def test_cross_playlist_chat_commands_and_feedback_protect_draft(client):
+    pid_a = client.make_playlist(4, message="mix a")["id"]
+    pid_b = client.make_playlist(4, message="mix b")["id"]
+    client.edit(pid_a, "rename a", {"op": "rename", "name": "Draft A"})
+    asked = len(client.llm.prompts)
+
+    # Chatting on B must not overwrite A's draft or call the LLM.
+    res = client.chat("rename b", pid_b)
+    assert res["type"] == "nothing"
+    assert "Draft A" in res["reply"]
+    assert res["draft"]["playlist_id"] == pid_a and res["draft"]["name"] == "Draft A"
+    assert len(client.llm.prompts) == asked
+
+    # Short commands sent while viewing B must not approve, undo, or discard A's draft.
+    for cmd in ("approve", "save", "undo", "cancel"):
+        out = client.chat(cmd, pid_b)
+        assert out["type"] == "nothing"
+        assert out["draft"]["playlist_id"] == pid_a
+
+    # Feedback that creates a preview on B is rejected with 409 rather than overwriting A's draft.
+    song_b = client.get(f"/playlists/{pid_b}").json()["items"][0]["song_id"]
+    conflict = client.post(
+        "/feedback", {"kind": "wrong_song", "song_id": song_b, "playlist_id": pid_b}
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "pending_draft_exists"
+    assert client.get("/draft").json()["draft"]["playlist_id"] == pid_a
+
+    # Non-preview feedback ("like") on B still succeeds without touching A's draft.
+    assert (
+        client.post(
+            "/feedback", {"kind": "like", "song_id": song_b, "playlist_id": pid_b}
+        ).status_code
+        == 201
+    )
+
+
+def test_flattened_tool_args_are_normalized(client):
+    pid = client.make_playlist(4)["id"]
+    client.llm.script(
+        delegate("editor"),
+        {"calls": [{"tool": "propose_changes", "ops": [{"op": "rename", "name": "Flat"}]}]},
+    )
+    result = client.chat("rename to Flat", pid)
+    assert result["type"] == "edit"
+    assert result["draft"]["name"] == "Flat"
+
+
+def test_editor_can_delegate_to_curator_once(client):
+    pid = client.make_playlist(4, "english")["id"]
+    client.llm.script(
+        delegate("editor"),
+        delegate("curator"),
+        calls(call("search_catalog", title="rowdy baby")),
+        lambda d: propose({"op": "add_songs", "songs": [{"song_id": found_ids(d)[0]}]}),
+    )
+    result = client.chat("add Rowdy Baby", pid)
+    assert result["type"] == "edit"
+    assert any(i["title"] == "Rowdy Baby" for i in result["draft"]["items"])
+
+    # Second delegation to curator in the same run is rejected to prevent ping-pong loops.
+    client.delete("/draft")
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", languages=["english"], limit=3)),
+        delegate("curator"),
+        propose({"op": "rename", "name": "No Loop"}),
+    )
+    second = client.chat("rename to No Loop", pid)
+    assert second["draft"]["name"] == "No Loop"
+    assert any("already searched" in e["result"] for e in second["log"])
+
+
+def test_partial_title_on_new_playlist_is_protected(client):
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", title="kolaveri")),
+        lambda d: calls(
+            call(
+                "propose_changes",
+                ops=[
+                    {"op": "rename", "name": "Tamil Mix"},
+                    {"op": "add_songs", "songs": [{"song_id": found_ids(d)[0]}]},
+                ],
+                new_playlist=True,
+                brief={"languages": ["tamil"], "moods": [], "description": ""},
+            )
+        ),
+    )
+    result = client.chat("make a playlist with kolaveri")
+    assert result["type"] == "create"
+    added = [i for i in result["draft"]["items"] if i["title"] == "Why This Kolaveri Di"]
+    assert added and added[0]["added_by"] == "user"

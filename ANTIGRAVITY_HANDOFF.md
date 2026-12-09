@@ -49,5 +49,26 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
 
 ---
 
+## Stage A4 — Fixes & Regression Tests (Completed)
+
+- **Date:** 2026-12-09
+- **Fixed findings (each with automated test):**
+  - **F1:** Added en/es/ta confirm phrases (`save`, `yes`, `ok save it`, `guardar`, `சேமி`, etc.) as model-free approval **only** when a matching draft exists and no `pending_question` is active; destructive drafts still require explicit confirmation; updated `/api/chat` quota skip to match (`backend/messages.py`, `backend/services.py`, `backend/api.py`).
+  - **F3 & A3-3:** Protected pending drafts from silent cross-playlist overwrites in `chat()`, `_command()`, and `feedback()` (`wrong_song` / `block_artist` returns `409 pending_draft_exists`); short commands (`approve`, `save`, `undo`, `cancel`) no longer act on a different playlist's draft (`backend/services.py`, `backend/messages.py`).
+  - **F4:** Moved frontend API URL into `frontend/config.js` (`DEPLOYED_API_URL: ""` by default, no guessed Render address), loaded `config.js` in `frontend/index.html`, and updated `frontend/app.js` to raise a clear error when unset (`frontend/config.js`, `frontend/index.html`, `frontend/app.js`).
+  - **A3-1:** Normalized flattened tool-call arguments in `step()` (when the model puts parameters at the call top level instead of inside `"args"`), clarified the wrapper format in `EDITOR_TOOLS`, and added a clearer hint on `ValidationError` (`backend/agents.py`).
+  - **A3-2:** Added batch pacing (`batch_pause=1.0`) and transient-error retry backoff (`retry_delays=(2.0, 4.0)`) to `sync_embeddings` while letting `LimitError` propagate immediately (`backend/search.py`).
+  - **A3-4:** Allowed `editor` to hand off to `curator` once if `supervisor` misroutes a search request, with a loop guard preventing repeat curator delegation (`backend/agents.py`).
+  - **A3-5:** Normalized comma-separated moods with `mood_tags()` across `search.py` and `operations.py`, and protected title-looked-up songs (`looked_up`) as `added_by="user"` on new playlists as well (`backend/search.py`, `backend/operations.py`).
+  - **A3-6:** Silenced `httpx2` and `httpcore2` loggers used by `google-genai==3.7.0` (`backend/main.py`).
+  - **F2 & F6 (Decisions still open):** Kept the existing architecture and documented both limits in `README.md`; added a `SUPERVISOR_TOOLS` prompt rule to use `ask_user` if a user asks to edit two playlists at once.
+- **Checks run:**
+  - `.\.venv\Scripts\pytest.exe -v`: **74 passed in 10.04s** (+14 new tests).
+  - `.\.venv\Scripts\ruff.exe check .`: **All checks passed!**
+  - `.\.venv\Scripts\ruff.exe format --check .`: **35 files already formatted**
+  - `.\.venv\Scripts\python.exe scripts/scan_secrets.py`: **No secrets found.**
+
+---
+
 ## Next Stage
-- **Wait for user approval** on Stage A3 findings and decisions on **F2** (multi-playlist support vs documented limit) and **F6** (adding `singers` column vs documented limit), then proceed to **Stage A4** fixes with tests.
+- **A5:** Re-test live en/es/ta chat (especially Tamil after A3-1 fix) and Groq fallback, and build `data/embeddings.sql`. Also confirm user's final decisions on **F2** (two playlists) and **F6** (Tamil singers).

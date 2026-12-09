@@ -42,8 +42,9 @@ SUPERVISOR_TOOLS = """You are the Supervisor. Pick exactly one tool:
 a mood or sound that needs new specific songs).
 - editor {"task": "..."}: change the existing playlist with no lookup (remove, reorder, rename, \
 length, more/less bass or tempo, change language, duplicates, swap a version).
-- ask_user {"question": "..."}: ONLY if you cannot tell what to do. One short question in the \
-user's language. Prefer sensible defaults over asking.
+- ask_user {"question": "..."}: ONLY if you cannot tell what to do (or if the user asks to edit \
+two different playlists in one message—ask which playlist to work on first). One short question \
+in the user's language. Prefer sensible defaults over asking.
 - refuse {}: not a music playlist task, or a request for lyrics.
 - undo_preview {}: the user wants to revert the last saved change.
 Also add "reply_language": "en" | "es" | "ta" at the top level, matching the user's message.
@@ -58,10 +59,11 @@ bass: low|medium|high. Omit anything the user did not ask for.
 - similar_songs {"song_id": 1, "limit": 5}
 Add "done": true at the top level when these calls are all the searching you need (default)."""
 
-EDITOR_TOOLS = """You are the Editor. Tools:
+EDITOR_TOOLS = """You are the Editor. Always reply as \
+{"calls": [{"tool": "<name>", "args": {...}}]}. Tools:
 - propose_changes {"ops": [...], "new_playlist": false, "brief": {"languages": [], "moods": [], \
 "description": "..."}}
-  Put EVERY task from the message into one ops list, in order. Operations:
+  Put EVERY task from the message into one ops list inside "args", in order. Operations:
   {"op":"add_songs","songs":[{"song_id":1,"reason":"short reason in the user's language",\
 "requested_by_user":false}]}   (requested_by_user: true only if the user named that song)
   {"op":"remove_songs","song_ids":[],"filter":{"tempo":null,"bass":null,"language":null,\
@@ -77,6 +79,7 @@ EDITOR_TOOLS = """You are the Editor. Tools:
   For a brand new playlist set new_playlist true, give a rename op, add_songs, and a brief with \
 only the languages the user asked for (empty if none). If they gave a size add set_length.
 - get_playlist {}
+- curator {"task": "..."}  (only if you need songs searched first and no search results exist yet)
 - undo_preview {}
 - ask_user {"question": "..."}
 If a requested song was not found, never substitute it; just do the other tasks, and if there \
@@ -277,7 +280,7 @@ WORKERS = ("curator", "editor")
 ALLOWED = {
     "supervisor": {"curator", "editor", "ask_user", "refuse", "undo_preview", "get_playlist"},
     "curator": {"search_catalog", "similar_songs"},
-    "editor": {"propose_changes", "get_playlist", "undo_preview", "ask_user"},
+    "editor": {"propose_changes", "get_playlist", "undo_preview", "ask_user", "curator"},
     "solo": set(TOOLS),
 }
 PROMPTS = {
@@ -317,11 +320,24 @@ def step(run: Run, agent: str) -> str:
     executed = repeated = failed = 0
     for call in calls[:5]:
         name = call.get("tool") if isinstance(call, dict) else None
-        args = call.get("args") if isinstance(call, dict) else None
-        args = args if isinstance(args, dict) else {}
+        raw_args = call.get("args") if isinstance(call, dict) else None
+        args = raw_args if isinstance(raw_args, dict) else {}
+        if isinstance(call, dict) and not args:
+            extra = {k: v for k, v in call.items() if k not in ("tool", "args")}
+            if extra:
+                args = extra
         if name not in ALLOWED[agent]:
             run.record(agent, str(name)[:40], "rejected: tool not available")
             run.observe("system", f"tool not available to you: {str(name)[:40]}")
+            failed += 1
+            continue
+        if (
+            name == "curator"
+            and agent == "editor"
+            and any(e["action"] == "call curator" for e in run.log)
+        ):
+            run.record(agent, "curator", "rejected: already searched in this run")
+            run.observe("system", "already searched; use propose_changes or ask_user")
             failed += 1
             continue
         key = json.dumps([name, args], sort_keys=True, ensure_ascii=False)
@@ -340,7 +356,10 @@ def step(run: Run, agent: str) -> str:
             error = "; ".join(
                 f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:3]
             )
-            kind, summary = "error", f"invalid arguments: {error}"
+            kind, summary = (
+                "error",
+                f'invalid arguments: {error} (wrap parameters inside "args": {{...}})',
+            )
         except OperationError as exc:
             kind, summary = "error", str(exc)
         run.record(agent, name, summary)
