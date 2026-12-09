@@ -70,7 +70,7 @@ Service = Annotated[PlaylistService, Depends(get_service)]
 # --- public ------------------------------------------------------------------
 @router.get("/health")
 def health(repo: Repo) -> dict:
-    return {"status": "ok", "songs": len(repo.all_songs())}
+    return {"status": "ok", "songs": repo.song_count()}
 
 
 @router.get("/config")

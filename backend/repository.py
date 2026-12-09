@@ -58,6 +58,9 @@ class Repository:
         return row["id"] if row else None
 
     # --- songs ------------------------------------------------------------
+    def song_count(self) -> int:
+        return int(self.conn.execute("SELECT COUNT(*) FROM songs").fetchone()[0])
+
     def all_songs(self) -> list[dict]:
         return self._all(f"SELECT {SONG_COLUMNS} FROM songs ORDER BY id")
 
@@ -384,7 +387,7 @@ class Repository:
 
     # --- rate limit counters ----------------------------------------------
     def prune_counters(self) -> None:
-        self.conn.execute("DELETE FROM usage_counters WHERE period < date('now', '-1 day')")
+        self.conn.execute("DELETE FROM usage_counters WHERE substr(period, 1, 10) < date('now')")
 
     def hit(self, bucket: str, period: str, limit: int) -> bool:
         """Count one use. Returns False (without counting) when the limit is reached."""

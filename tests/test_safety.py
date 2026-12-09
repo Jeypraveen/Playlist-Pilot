@@ -528,3 +528,28 @@ def test_body_limit_short_circuits_content_length_and_song_in_cleans_text(tmp_pa
         ).json()
         assert cleaned["title"] == "Clean Title"
         assert cleaned["description"] == "line1 line2"
+
+
+def test_health_uses_song_count_and_prune_counters_removes_yesterday_minutes(
+    repo, http, monkeypatch
+):
+    # Ensure /api/health uses COUNT(*) rather than materializing all_songs().
+    def forbid_all_songs(self):
+        raise AssertionError("all_songs should not be called by /api/health")
+
+    monkeypatch.setattr(Repository, "all_songs", forbid_all_songs)
+    res = http.get("/api/health")
+    assert res.status_code == 200 and res.json() == {"status": "ok", "songs": 100}
+
+    # Yesterday's ISO minute counter and daily counter are pruned; today's remain.
+    yesterday = repo.conn.execute("SELECT date('now', '-1 day')").fetchone()[0]
+    today_utc = repo.conn.execute("SELECT date('now')").fetchone()[0]
+    repo.hit("min:ip", f"{yesterday}T23:59", 10)
+    repo.hit("day:ip", yesterday, 10)
+    repo.hit("min:ip", f"{today_utc}T12:00", 10)
+    repo.hit("day:ip", today_utc, 10)
+    repo.prune_counters()
+    periods = {
+        r["period"] for r in repo.conn.execute("SELECT period FROM usage_counters").fetchall()
+    }
+    assert periods == {f"{today_utc}T12:00", today_utc}
