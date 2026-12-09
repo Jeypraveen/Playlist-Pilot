@@ -690,12 +690,15 @@ def replace_song(state: dict, op: m.ReplaceSong, ctx: OperationContext) -> None:
     index = _require_present(state, op.song_id)
     old = ctx.songs[op.song_id]
     used = {i["song_id"] for i in state["items"]}
+    allowed_langs = set(_languages(state, ctx) or [old["language"]])
     versions = [
         s
         for s in ctx.searcher.rank(list(ctx.songs.values()), ctx.profile)
-        if s["id"] not in used and base_title(s["title"]) == base_title(old["title"])
+        if s["id"] not in used
+        and s["language"] in allowed_langs
+        and base_title(s["title"]) == base_title(old["title"])
     ]
-    pool = versions or ctx.searcher.similar(old, ctx.profile, 1, _languages(state, ctx), used)
+    pool = versions or ctx.searcher.similar(old, ctx.profile, 1, sorted(allowed_langs), used)
     if not pool:
         ctx.notes.append(f"No replacement found for {old['title']}.")
         return

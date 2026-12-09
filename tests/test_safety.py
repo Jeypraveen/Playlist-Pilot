@@ -444,3 +444,35 @@ def test_solo_prompt_only_advertises_allowed_tools():
     assert 'curator {"task"' not in PROMPTS["solo"]
     assert 'editor {"task"' not in PROMPTS["solo"]
     assert "curator" not in ALLOWED["solo"]
+
+
+def test_replace_song_does_not_cross_languages_on_same_title(repo):
+    from backend.models import ReplaceSong
+    from backend.operations import OperationContext, apply_operations, empty_state
+
+    # Insert a Spanish song with the exact same title as English song 25 ("Yellow").
+    spanish_yellow = repo.insert_song(
+        {
+            "title": "Yellow",
+            "artist": "Spanish Cover Band",
+            "language": "spanish",
+            "duration_sec": 240,
+            "mood": "romantic",
+            "tempo": "medium",
+            "bass": "medium",
+            "vocals": "male",
+            "description": "spanish track sharing title",
+            "added_source": "admin",
+            "verified": 0,
+        }
+    )
+    state = {
+        **empty_state("English Only"),
+        "brief": {"languages": ["english"], "moods": [], "description": ""},
+        "items": [{"song_id": 25, "added_by": "mood", "reason": "seed"}],
+    }
+    ctx = OperationContext(searcher=Searcher(repo, None), profile=Profile())
+    updated = apply_operations(state, [ReplaceSong(op="replace_song", song_id=25)], ctx)
+    new_id = updated["items"][0]["song_id"]
+    assert new_id != 25 and new_id != spanish_yellow
+    assert ctx.songs[new_id]["language"] == "english"
