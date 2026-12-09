@@ -476,3 +476,55 @@ def test_replace_song_does_not_cross_languages_on_same_title(repo):
     new_id = updated["items"][0]["song_id"]
     assert new_id != 25 and new_id != spanish_yellow
     assert ctx.songs[new_id]["language"] == "english"
+
+
+def test_body_limit_short_circuits_content_length_and_song_in_cleans_text(tmp_path, llm):
+    import anyio
+
+    from backend.security import BodyLimitMiddleware
+
+    receive_called = False
+
+    async def fail_receive():
+        nonlocal receive_called
+        receive_called = True
+        return {"type": "http.request", "body": b"x" * 100, "more_body": False}
+
+    captured = []
+
+    async def send(msg):
+        captured.append(msg)
+
+    async def dummy_app(scope, receive, send):
+        raise AssertionError("app should not run")
+
+    mw = BodyLimitMiddleware(dummy_app, max_bytes=16)
+    scope = {"type": "http", "headers": [(b"content-length", b"999999")]}
+    anyio.run(mw, scope, fail_receive, send)
+    assert not receive_called
+    assert captured[0]["status"] == 413
+
+    # Admin SongIn rejects whitespace-only fields and strips control characters.
+    settings = make_settings(tmp_path, admin_api_key="test-admin")
+    app = create_app(settings, llm=llm, use_real_ai=False)
+    headers = {"X-Admin-Key": "test-admin"}
+    base_song = {
+        "title": "   ",
+        "artist": "Valid",
+        "language": "english",
+        "duration_sec": 120,
+        "mood": "happy",
+        "tempo": "fast",
+        "bass": "low",
+        "vocals": "male",
+        "description": "ok",
+    }
+    with TestClient(app) as http:
+        assert http.post("/api/admin/songs", json=base_song, headers=headers).status_code == 422
+        cleaned = http.post(
+            "/api/admin/songs",
+            json={**base_song, "title": "  Clean\n\x00Title  ", "description": "line1\n\tline2"},
+            headers=headers,
+        ).json()
+        assert cleaned["title"] == "Clean Title"
+        assert cleaned["description"] == "line1 line2"

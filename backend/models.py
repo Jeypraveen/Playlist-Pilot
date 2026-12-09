@@ -195,3 +195,32 @@ class SongIn(Strict):
     description: str = Field("", max_length=500)
     added_source: str = Field("admin", max_length=40)
     verified: bool = False
+
+    @field_validator("title", "artist")
+    @classmethod
+    def clean_200(cls, value: str) -> str:
+        value = clean_text(value, 200)
+        if not value:
+            raise ValueError("value is empty")
+        return value
+
+    @field_validator("mood")
+    @classmethod
+    def clean_mood(cls, value: str) -> str:
+        value = clean_text(value, 100)
+        if not value:
+            raise ValueError("mood is empty")
+        return value
+
+    @field_validator("added_source")
+    @classmethod
+    def clean_source(cls, value: str) -> str:
+        value = clean_text(value, 40)
+        if not value:
+            raise ValueError("added_source is empty")
+        return value
+
+    @field_validator("description")
+    @classmethod
+    def clean_description(cls, value: str) -> str:
+        return clean_text(value, 500)

@@ -54,22 +54,35 @@ class BodyLimitMiddleware:
     def __init__(self, app: ASGIApp, max_bytes: int):
         self.app, self.max_bytes = app, max_bytes
 
+    @staticmethod
+    def _too_large() -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "payload_too_large", "message": "Request is too large."}},
+            status_code=413,
+        )
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        body, more = b"", True
+        for header_name, header_val in scope.get("headers", ()):
+            if header_name.lower() == b"content-length":
+                try:
+                    declared = int(header_val.decode("ascii").strip())
+                except ValueError:
+                    return await self._too_large()(scope, receive, send)
+                if declared > self.max_bytes or declared < 0:
+                    return await self._too_large()(scope, receive, send)
+        buf, more = bytearray(), True
         while more:
             message: Message = await receive()
             if message["type"] != "http.request":
                 return None
-            body += message.get("body", b"")
+            chunk = message.get("body", b"")
+            if len(buf) + len(chunk) > self.max_bytes:
+                return await self._too_large()(scope, receive, send)
+            buf.extend(chunk)
             more = message.get("more_body", False)
-            if len(body) > self.max_bytes:
-                response = JSONResponse(
-                    {"error": {"code": "payload_too_large", "message": "Request is too large."}},
-                    status_code=413,
-                )
-                return await response(scope, receive, send)
+        body = bytes(buf)
         delivered = False
 
         async def replay() -> Message:
