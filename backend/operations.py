@@ -2,6 +2,7 @@
 
 import copy
 import random
+import re
 from dataclasses import dataclass, field
 
 from rapidfuzz import fuzz, utils
@@ -15,6 +16,115 @@ LANGUAGE_WORDS = {
     "spanish": ("spanish", "español", "espanol", "castellano", "latino", "ஸ்பானிஷ்", "spanis"),
     "tamil": ("tamil", "tamizh", "thamizh", "தமிழ்"),
 }
+NUMBER_WORDS = {
+    # English
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "fifteen": 15,
+    "twenty": 20,
+    "twenty-five": 25,
+    "twenty five": 25,
+    "thirty": 30,
+    "forty": 40,
+    "forty-five": 45,
+    "forty five": 45,
+    "fifty": 50,
+    "sixty": 60,
+    "ninety": 90,
+    # Spanish
+    "dos": 2,
+    "tres": 3,
+    "cuatro": 4,
+    "cinco": 5,
+    "seis": 6,
+    "siete": 7,
+    "ocho": 8,
+    "nueve": 9,
+    "diez": 10,
+    "once": 11,
+    "doce": 12,
+    "trece": 13,
+    "catorce": 14,
+    "quince": 15,
+    "veinte": 20,
+    "veinticinco": 25,
+    "treinta": 30,
+    "cuarenta": 40,
+    "cuarenta y cinco": 45,
+    "cincuenta": 50,
+    "sesenta": 60,
+    "noventa": 90,
+    # Tamil script & Tanglish
+    "இரண்டு": 2,
+    "ரெண்டு": 2,
+    "rendu": 2,
+    "irandu": 2,
+    "மூன்று": 3,
+    "மூணு": 3,
+    "moonu": 3,
+    "moondru": 3,
+    "நான்கு": 4,
+    "நாலு": 4,
+    "naalu": 4,
+    "naangu": 4,
+    "ஐந்து": 5,
+    "அஞ்சு": 5,
+    "ainthu": 5,
+    "anju": 5,
+    "ஆறு": 6,
+    "aaru": 6,
+    "ஏழு": 7,
+    "ezhu": 7,
+    "yezhu": 7,
+    "எட்டு": 8,
+    "ettu": 8,
+    "ஒன்பது": 9,
+    "onbathu": 9,
+    "பத்து": 10,
+    "pathu": 10,
+    "paththu": 10,
+    "பன்னிரண்டு": 12,
+    "pannirendu": 12,
+    "பதினைந்து": 15,
+    "பதினஞ்சு": 15,
+    "pathinainthu": 15,
+    "pathinanju": 15,
+    "இருபது": 20,
+    "irubathu": 20,
+    "iruvathu": 20,
+    "இருபத்தைந்து": 25,
+    "முப்பது": 30,
+    "muppathu": 30,
+    "நாற்பது": 40,
+    "naarpathu": 40,
+    "ஐம்பது": 50,
+    "aimbathu": 50,
+    "அறுபது": 60,
+    "arubathu": 60,
+}
+_NUM_PATTERN = (
+    r"(?:\d+|" + "|".join(re.escape(w) for w in sorted(NUMBER_WORDS, key=len, reverse=True)) + r")"
+)
+_SONG_NOUN = (
+    r"(?:songs?|tracks?|canciones|canci[oó]n|temas?|rolas?|pistas?|"
+    r"பாடல்கள்|பாடல்|பாட்டுகள்|பாட்டு|paattu|paatu|pattu)"
+)
+_MIN_NOUN = r"(?:min(?:ute)?s?|minutos?|நிமிடங்கள்|நிமிடம்|nimidam|nimisham)"
+_DELTA_WORDS = (
+    r"(?:add|plus|more|extra|another|remove|delete|drop|quita|elimina|a[ñn]ade|agrega|"
+    r"சேர்|நீக்கு|தூக்கு|innum|இன்னும்)"
+)
+_B_LEFT = r"(?:^|[\s,.;:!?()\-])"
+_B_RIGHT = r"(?=$|[\s,.;:!?()\-])"
 
 
 class OperationError(Exception):
@@ -40,6 +150,57 @@ def named_in_message(title: str, message: str) -> bool:
     if len(wanted) < 5:
         return f" {wanted} " in f" {text} "
     return len(text) >= len(wanted) and fuzz.partial_ratio(wanted, text) >= 88
+
+
+def _parse_number(token: str) -> int | None:
+    token = " ".join(token.lower().strip().split())
+    if token.isdigit():
+        return int(token)
+    return NUMBER_WORDS.get(token)
+
+
+def requested_length(message: str, max_size: int = 50, is_new: bool = True) -> m.SetLength | None:
+    """Extract an explicit song count or minute target from the user's message."""
+    text = message.lower()
+    if not is_new and re.search(rf"{_B_LEFT}{_DELTA_WORDS}{_B_RIGHT}", text):
+        return None
+
+    # Fixed hour/half-hour idioms
+    if re.search(rf"{_B_LEFT}(?:half an hour|half hour|media hora|அரை மணி நேரம்){_B_RIGHT}", text):
+        return m.SetLength(op="set_length", minutes=30)
+    if re.search(
+        rf"{_B_LEFT}(?:an hour|one hour|1 hour|una hora|1 hora|ஒரு மணி நேரம்){_B_RIGHT}", text
+    ):
+        return m.SetLength(op="set_length", minutes=60)
+
+    # Explicit minutes (e.g. "30 minute", "40 minutos", "20 நிமிடம்", "treinta minutos")
+    min_match = re.search(
+        rf"{_B_LEFT}({_NUM_PATTERN})[\s\-]+{_MIN_NOUN}{_B_RIGHT}", text
+    ) or re.search(rf"{_B_LEFT}{_MIN_NOUN}\s+({_NUM_PATTERN}){_B_RIGHT}", text)
+    if min_match:
+        minutes = _parse_number(min_match.group(1))
+        if minutes and 1 <= minutes <= 180:
+            return m.SetLength(op="set_length", minutes=minutes)
+
+    # Explicit song count before noun (up to 3 descriptive words between, no digits)
+    # e.g. "5 songs", "5 calm tamil songs", "cinco canciones alegres", "ஐந்து தமிழ் பாடல்கள்"
+    before = re.search(
+        rf"{_B_LEFT}({_NUM_PATTERN})\s+(?:[^\d\s]+\s+){{0,3}}?{_SONG_NOUN}{_B_RIGHT}", text
+    )
+    # Or noun before number (common in Tamil: "தமிழ் பாடல்கள் 5 வேண்டும்", "பாடல்கள் ஐந்து")
+    after = re.search(rf"{_B_LEFT}{_SONG_NOUN}\s+({_NUM_PATTERN}){_B_RIGHT}", text)
+    # Or "... songs ..., 6 of them"
+    of_them = (
+        re.search(rf"{_B_LEFT}({_NUM_PATTERN})\s+of\s+them{_B_RIGHT}", text)
+        if re.search(rf"{_B_LEFT}{_SONG_NOUN}{_B_RIGHT}", text)
+        else None
+    )
+    match = after or before or of_them
+    if match:
+        count = _parse_number(match.group(1))
+        if count and 1 <= count <= max_size:
+            return m.SetLength(op="set_length", count=count)
+    return None
 
 
 def total_seconds(state: dict, songs: dict[int, dict]) -> int:

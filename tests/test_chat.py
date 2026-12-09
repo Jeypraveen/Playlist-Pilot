@@ -461,3 +461,83 @@ def test_partial_title_on_new_playlist_is_protected(client):
     assert result["type"] == "create"
     added = [i for i in result["draft"]["items"] if i["title"] == "Why This Kolaveri Di"]
     assert added and added[0]["added_by"] == "user"
+
+
+@pytest.mark.parametrize(
+    "message,language,fetched,expected_count",
+    [
+        ("5 calm tamil songs for a rainy night", "tamil", 5, 5),
+        ("give me 5 happy english songs", "english", 10, 5),
+        ("hazme cinco canciones alegres en español", "spanish", 8, 5),
+        ("மழை இரவுக்கு அமைதியான தமிழ் பாடல்கள் ஐந்து வேண்டும்", "tamil", 5, 5),
+        ("enaku aaru tamil paattu venum", "tamil", 4, 6),
+    ],
+)
+def test_requested_count_from_message_when_set_length_omitted(
+    client, message, language, fetched, expected_count
+):
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", languages=[language], limit=fetched)),
+        lambda d: calls(
+            call(
+                "propose_changes",
+                ops=[
+                    {"op": "rename", "name": "Counted"},
+                    {"op": "add_songs", "songs": [{"song_id": i} for i in found_ids(d)[:fetched]]},
+                ],
+                new_playlist=True,
+                brief={"languages": [language], "moods": [], "description": ""},
+            )
+        ),
+    )
+    result = client.chat(message)
+    assert result["type"] == "create"
+    assert len(result["draft"]["items"]) == expected_count
+    client.delete("/draft")
+
+
+@pytest.mark.parametrize(
+    "message,language,expected_min",
+    [
+        ("a 30 minute english workout playlist", "english", 30),
+        ("quiero treinta minutos de fiesta en español", "spanish", 30),
+        ("இருபது நிமிடம் அமைதியான தமிழ் பாடல்கள்", "tamil", 20),
+    ],
+)
+def test_requested_minutes_from_message_when_set_length_omitted(
+    client, message, language, expected_min
+):
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", languages=[language], limit=4)),
+        lambda d: calls(
+            call(
+                "propose_changes",
+                ops=[
+                    {"op": "rename", "name": "Timed"},
+                    {"op": "add_songs", "songs": [{"song_id": i} for i in found_ids(d)[:4]]},
+                ],
+                new_playlist=True,
+                brief={"languages": [language], "moods": [], "description": ""},
+            )
+        ),
+    )
+    result = client.chat(message)
+    assert result["type"] == "create"
+    seconds = result["draft"]["diff"]["seconds"][1]
+    assert (expected_min * 60 - 90) <= seconds <= (expected_min * 60 + 120)
+    client.delete("/draft")
+
+
+def test_edit_delta_count_does_not_shrink_playlist(client):
+    pid = client.make_playlist(6, "english")["id"]
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", languages=["english"], tempo="fast", limit=10)),
+        lambda d: propose(
+            {"op": "add_songs", "songs": [{"song_id": i} for i in found_ids(d)[-2:]]}
+        ),
+    )
+    result = client.chat("add 2 fast songs", pid)
+    assert len(result["draft"]["items"]) == 8

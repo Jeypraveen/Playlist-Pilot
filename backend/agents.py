@@ -21,6 +21,7 @@ from .operations import (
     diff,
     empty_state,
     languages_in,
+    requested_length,
 )
 from .search import load_profile
 
@@ -225,17 +226,20 @@ def propose_changes(run: Run, args: dict) -> tuple[str, str]:
     elif parsed.brief and parsed.brief.description:
         start["brief"]["description"] = parsed.brief.description
     new = apply_operations(start, parsed.ops, run.ops)
-    if (
-        is_new
-        and new["items"]
-        and len(new["items"]) < run.ops.default_size
-        and not any(op.op == "set_length" for op in parsed.ops)
-        and not any(i["added_by"] == "user" for i in new["items"])
-    ):
-        fill = m.SetLength(op="set_length", count=run.ops.default_size)
-        notes = list(run.ops.notes)
-        new = apply_operations(new, [fill], run.ops)
-        run.ops.notes[:0] = notes
+    if new["items"] and not any(op.op == "set_length" for op in parsed.ops):
+        explicit = requested_length(run.ops.message, run.ops.max_size, is_new=is_new)
+        fill = explicit
+        if (
+            fill is None
+            and is_new
+            and len(new["items"]) < run.ops.default_size
+            and not any(i["added_by"] == "user" for i in new["items"])
+        ):
+            fill = m.SetLength(op="set_length", count=run.ops.default_size)
+        if fill is not None:
+            notes = list(run.ops.notes)
+            new = apply_operations(new, [fill], run.ops)
+            run.ops.notes[:0] = notes
     run.proposal, run.is_new = new, is_new
     run.notes = list(run.ops.notes)
     run.op_names = [op.op for op in parsed.ops]
