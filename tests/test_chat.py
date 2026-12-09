@@ -751,3 +751,28 @@ def test_can_undo_is_false_when_parent_version_was_pruned(tmp_path, llm):
         view = c.patch(f"/playlists/{pid}", {"name": "Branched"}).json()
         assert view["can_undo"] is False
         assert c.post(f"/playlists/{pid}/undo").status_code == 409
+
+
+def test_pending_question_does_not_leak_across_playlists_or_survive_commands(client):
+    pid_a = client.make_playlist(4, "english", message="make an english mix")["id"]
+    pid_b = client.make_playlist(4, "tamil")["id"]
+
+    # Ask a question on Playlist A where the message mentions Spanish.
+    client.llm.script(calls(call("ask_user", question="Switch Playlist A to Spanish?")))
+    assert client.chat("switch to spanish?", pid_a)["type"] == "question"
+
+    # Switching to Tamil Playlist B must not inherit Playlist A's "spanish" mention.
+    op = {"op": "change_language", "languages": ["spanish"]}
+    client.llm.script(
+        delegate("editor"),
+        propose(op),
+        calls(call("ask_user", question="Switch Playlist B to Spanish?")),
+    )
+    res_b = client.chat("make it better", pid_b)
+    assert res_b["type"] == "question" and res_b["draft"] is None
+    assert any("did not name that language" in e["result"] for e in res_b["log"])
+
+    # Executing a short command clears the pending question on Playlist B.
+    assert client.chat("cancel", pid_b)["type"] == "nothing"
+    client.llm.script(calls(call("ask_user", question="Another question is allowed now?")))
+    assert client.chat("hmm", pid_b)["type"] == "question"

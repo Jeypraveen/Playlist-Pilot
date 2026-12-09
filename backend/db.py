@@ -7,8 +7,11 @@ from pathlib import Path
 
 from .config import ROOT
 
-SCHEMA_VERSION = 1
-MIGRATIONS: dict[int, Path] = {1: Path(__file__).with_name("schema.sql")}
+SCHEMA_VERSION = 2
+MIGRATIONS: dict[int, Path] = {
+    1: Path(__file__).with_name("schema.sql"),
+    2: Path(__file__).with_name("migration_2.sql"),
+}
 SEED_FILE = ROOT / "data" / "seed.sql"
 EMBEDDINGS_FILE = ROOT / "data" / "embeddings.sql"
 

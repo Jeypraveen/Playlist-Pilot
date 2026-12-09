@@ -106,7 +106,11 @@ def chat(request: Request, body: m.ChatIn, service: Service) -> dict:
     s = request.app.state.settings
     draft = service.repo.draft(service.sid)
     has_matching_draft = bool(draft and draft["playlist_id"] == body.playlist_id)
-    allow_confirm = has_matching_draft and not service.repo.pending_question(service.sid)
+    raw_pending = service.repo.pending_question(service.sid)
+    matching_pending = (
+        raw_pending if raw_pending and raw_pending["playlist_id"] == body.playlist_id else None
+    )
+    allow_confirm = has_matching_draft and not matching_pending
     if not messages.command_for(body.message, allow_confirm=allow_confirm):
         limit(service.repo, f"chat:{client_key(request, s)}", s.chats_per_day_per_ip, today())
     return service.chat(body.message, body.playlist_id)
@@ -125,6 +129,7 @@ def approve(body: m.ApproveIn, service: Service) -> dict:
 @router.delete("/draft", status_code=204)
 def discard(service: Service) -> None:
     service.repo.delete_draft(service.sid)
+    service.repo.clear_pending_question(service.sid)
 
 
 # --- playlists ----------------------------------------------------------------

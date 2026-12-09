@@ -402,3 +402,35 @@ def test_gemini_temperature_and_embedder_retry_limits(tmp_path):
     provider._client.models.generate_content = fake_gen
     assert provider.complete("sys", "usr") == '{"ok": true}'
     assert captured["config"].temperature == 0.2
+
+
+def test_migration_v1_to_v2_preserves_existing_data(tmp_path):
+    path = str(tmp_path / "legacy_v1.db")
+    conn = db.connect(path)
+    try:
+        v1_sql = db.MIGRATIONS[1].read_text(encoding="utf-8")
+        conn.executescript(f"BEGIN;\n{v1_sql}\nPRAGMA user_version = 1;\nCOMMIT;")
+        db.seed(conn)
+        repo = Repository(conn)
+        sid = repo.create_session("legacy-token")
+        pid = repo.create_playlist(sid, "Legacy List", {"languages": ["english"]})
+        # Insert a v1 3-column pending_questions row before running MIGRATIONS[2].
+        conn.execute(
+            "INSERT INTO pending_questions (session_id, original_message, question) VALUES (?,?,?)",
+            (sid, "old msg", "old q?"),
+        )
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+
+        db.migrate(conn)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert repo.playlist(sid, pid)["name"] == "Legacy List"
+        pending = repo.pending_question(sid)
+        assert pending["original_message"] == "old msg" and pending["playlist_id"] is None
+
+        # New v2 row links playlist_id and cascades on playlist deletion.
+        repo.set_pending_question(sid, "edit a", "which mood?", pid)
+        assert repo.pending_question(sid)["playlist_id"] == pid
+        repo.delete_playlist(sid, pid)
+        assert repo.pending_question(sid) is None
+    finally:
+        conn.close()

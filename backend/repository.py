@@ -349,9 +349,13 @@ class Repository:
     def pending_question(self, sid: int) -> dict | None:
         return self._one("SELECT * FROM pending_questions WHERE session_id = ?", (sid,))
 
-    def set_pending_question(self, sid: int, original: str, question: str) -> None:
+    def set_pending_question(
+        self, sid: int, original: str, question: str, playlist_id: int | None = None
+    ) -> None:
         self.conn.execute(
-            "INSERT OR REPLACE INTO pending_questions VALUES (?,?,?)", (sid, original, question)
+            "INSERT OR REPLACE INTO pending_questions "
+            "(session_id, original_message, question, playlist_id) VALUES (?,?,?,?)",
+            (sid, original, question, playlist_id),
         )
 
     def clear_pending_question(self, sid: int) -> None:

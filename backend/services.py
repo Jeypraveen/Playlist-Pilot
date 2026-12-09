@@ -183,6 +183,7 @@ class PlaylistService:
                     playlist_id, state, f"+{len(change['added'])} -{len(change['removed'])}"
                 )
             self.repo.delete_draft(self.sid)
+            self.repo.clear_pending_question(self.sid)
         return self.playlist_view(playlist_id)
 
     def _parent_version(self, playlist_id: int) -> dict:
@@ -219,6 +220,7 @@ class PlaylistService:
                 )
             self._restore_parent(playlist_id, state)
             self.repo.delete_draft(self.sid)
+            self.repo.clear_pending_question(self.sid)
         return self.playlist_view(playlist_id)
 
     # --- manual CRUD (a click by the user is the approval) ----------------
@@ -289,7 +291,8 @@ class PlaylistService:
         playlist = self._owned(playlist_id) if playlist_id else None
         language = messages.detect_language(message)
         draft = self.repo.draft(self.sid)
-        pending = self.repo.pending_question(self.sid)
+        raw_pending = self.repo.pending_question(self.sid)
+        pending = raw_pending if raw_pending and raw_pending["playlist_id"] == playlist_id else None
         matching_draft = draft if draft and draft["playlist_id"] == playlist_id else None
         command = messages.command_for(message, allow_confirm=bool(matching_draft and not pending))
         if command:
@@ -301,6 +304,8 @@ class PlaylistService:
                 messages.say(language, "pending_draft", name=self._draft_label(draft)),
                 "nothing",
             )
+        if raw_pending and not pending:
+            self.repo.clear_pending_question(self.sid)
         if (
             matching_draft
             and playlist
@@ -362,7 +367,9 @@ class PlaylistService:
             return result
 
         if run.outcome == "question":
-            self.repo.set_pending_question(self.sid, message, run.question)
+            self.repo.set_pending_question(
+                self.sid, message, run.question, playlist["id"] if playlist else None
+            )
             return reply(run.question, "question")
         if run.outcome == "refusal":
             return reply(messages.say(language, "refusal"), "refusal")
@@ -423,6 +430,7 @@ class PlaylistService:
                 "nothing",
             )
         try:
+            self.repo.clear_pending_question(self.sid)
             if command == "approve":
                 saved = self.approve(confirm_destructive=False)
                 result = self._reply(
