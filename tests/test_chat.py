@@ -601,3 +601,30 @@ def test_songs_like_reference_fills_playlist_without_locking_seed(client):
     assert len(result["draft"]["items"]) == 10
     seed = next(i for i in result["draft"]["items"] if i["song_id"] == 1)
     assert seed["added_by"] == "mood"
+
+
+def test_stale_draft_cannot_be_silently_rebased_by_chat_or_feedback(client):
+    pid = client.make_playlist(5)["id"]
+    client.edit(pid, "rename it", {"op": "rename", "name": "Draft v2"})
+    # Manual edit advances saved playlist to v3 with user-added Despacito (id=41).
+    client.post(f"/playlists/{pid}/items", {"song_id": 41})
+    asked = len(client.llm.prompts)
+
+    # Attempting to refine the stale draft via chat fails with 409 stale_draft without calling LLM.
+    chat_res = client.post("/chat", {"message": "sort by title", "playlist_id": pid})
+    assert chat_res.status_code == 409
+    assert chat_res.json()["error"]["code"] == "stale_draft"
+    assert len(client.llm.prompts) == asked
+
+    # Feedback that creates a preview also rejects the stale draft rather than rebasing it.
+    first_song = client.get(f"/playlists/{pid}").json()["items"][0]["song_id"]
+    fb_res = client.post(
+        "/feedback", {"kind": "wrong_song", "song_id": first_song, "playlist_id": pid}
+    )
+    assert fb_res.status_code == 409
+    assert fb_res.json()["error"]["code"] == "stale_draft"
+
+    # Discarding the stale draft via chat command still works so the user can recover cleanly.
+    discarded = client.chat("cancel", pid)
+    assert discarded["type"] == "discarded"
+    assert 41 in [i["song_id"] for i in client.get(f"/playlists/{pid}").json()["items"]]

@@ -296,6 +296,14 @@ class PlaylistService:
                 messages.say(language, "pending_draft", name=self._draft_label(draft)),
                 "nothing",
             )
+        if (
+            matching_draft
+            and playlist
+            and matching_draft["base_version"] != playlist["current_version"]
+        ):
+            raise AppError(
+                409, "stale_draft", "The playlist changed since this preview. Ask again."
+            )
         base = self._state(playlist) if playlist else None
         working = self._prune(matching_draft["state"]) if matching_draft else None
         if not self.llm:
@@ -483,6 +491,10 @@ class PlaylistService:
                     409,
                     "pending_draft_exists",
                     messages.say("en", "pending_draft", name=self._draft_label(draft)),
+                )
+            if draft and draft["base_version"] != playlist["current_version"]:
+                raise AppError(
+                    409, "stale_draft", "The playlist changed since this preview. Ask again."
                 )
         song = self.songs[song_id]
         self.repo.add_feedback(self.sid, kind, song_id, song["artist"])
