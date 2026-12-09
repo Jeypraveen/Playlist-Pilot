@@ -96,7 +96,37 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
 
 ---
 
-## Next Stage (Paused after A5 as instructed)
+## Deep Review & R1–R11 Hardening (Completed)
+
+- **Date:** 2026-12-09
+- **Commits (11 individual commits in requested order, each with regression tests):**
+  1. `4bc553f` — **R2:** Parse user-stated song count and duration (digits + English, Spanish, Tamil script, and Tanglish number words + `"N minutes"`) in `operations.py:requested_length()` and enforce in `propose_changes` when `set_length` is omitted.
+  2. `73e4013` — **R3:** Only mark title-lookup songs `added_by="user"` when the searched title actually appears in the user's message (`query_in_message`) and is not a similarity reference (`similar_songs` / `"like X"`), allowing new vibe playlists to auto-fill without false confirmations.
+  3. `097cbbe` — **R1:** Prevent refining a stale draft via `chat()` or `feedback()` after a manual playlist edit (`409 stale_draft`), eliminating silent `base_version` overwrite and data loss.
+  4. `02451e6` — **R4:** Enforce language rules on new playlists (`resolve_new_playlist_languages`): Tamil script or clear Tanglish -> Tamil, Spanish -> Spanish, plain English -> English (or `profile.preferred_languages`), mixed languages only when asked/preferred, and unclear/conflicting messages trigger one `ask_user` question instead of guessing.
+  5. `cb538b8` — **R5:** Add configurable per-chat deadline (`chat_deadline_seconds=45.0`), skip retries on permanent `4xx` errors (retrying `408`/`429`), demote a failed provider for the remainder of that chat run, set `GeminiProvider` `temperature=0.2`, and set `HttpRetryOptions(attempts=1)` on `GeminiEmbedder`.
+  6. `5e70c68` — **R7:** Check that the parent version row still exists in `versions` before advertising `can_undo: True` in `playlist_view()`.
+  7. `8fb0b76` — **R8:** Add `MIGRATIONS[2]` (`backend/migration_2.sql`) scoping `pending_questions` to `playlist_id` (`ON DELETE CASCADE`), preserving legacy v1 rows, and clearing pending questions on commands/approve/discard/playlist switches.
+  8. `9548bd9` — **R6:** Remove unavailable `- curator {"task": "..."}` worker advertisement from `PROMPTS["solo"]` so the single-agent baseline is clean.
+  9. `8e3908f` — **R9:** Restrict `replace_song` same-title version lookups to allowed playlist languages.
+  10. `6fdfba6` — **R10:** Short-circuit oversized `Content-Length` headers before reading ASGI body chunks, check chunk size before buffering in `BodyLimitMiddleware`, and validate `SongIn` text fields with `clean_text`.
+  11. `59b0c03` — **R11:** Use `SELECT COUNT(*) FROM songs` (`repo.song_count()`) on `/api/health` and compare `substr(period, 1, 10) < date('now')` in `prune_counters()`.
+- **Checks run:**
+  - `.\.venv\Scripts\pytest.exe -v`: **103 passed in 14.18s** (+29 new tests since A5, +43 since baseline).
+  - `.\.venv\Scripts\ruff.exe check .`: **All checks passed!**
+  - `.\.venv\Scripts\ruff.exe format --check .`: **35 files already formatted**
+  - `.\.venv\Scripts\python.exe scripts/scan_secrets.py`: **No secrets found.**
+- **Live Server Re-verification (3x each for English, Spanish, Tamil, and Tanglish):**
+  - **Paced suite (`8s` delay, matching `--delay 8`):** **12/12 PASS** in **3 steps each (`2.40s – 4.34s`)**, zero provider errors, zero `JSONDecodeError`s:
+    - English: 3/3 `english`-only (`3.18s`, `3.94s`, `3.24s`; 10 songs each).
+    - Spanish: 3/3 `spanish`-only (`3.40s`, `3.85s`, `2.40s`; 6 songs each).
+    - Tamil: 3/3 `tamil`-only (`3.22s`, `4.34s`, `2.44s`; exact 5 songs each).
+    - Tanglish (`"mazhai night drive ku sad songs venum"`): 3/3 `tamil`-only with Tamil replies (`2.93s` [10 songs], `2.84s` [10 songs], `2.83s` [5 songs]).
+  - **Unpaced burst suite (`2s` delay, ~46 RPM stress):** **9/12 PASS** (`en` 3/3, `es` 3/3, `ta` 2/3, `tanglish` 1/3; in `es` Run 3 and `ta` Runs 1–2 Editor omitted `set_length` and **R2** enforced the exact 6 and 5 counts live); **3/12** (`ta` Run 3, `tanglish` Runs 1–2) hit simultaneous Gemini + Groq free-tier `429` RPM limits and returned the friendly Tamil `"ai_down"` reply in `1.93s–3.64s`.
+
+---
+
+## Next Stage (Paused — Awaiting User Instructions)
 - **A6:** Verify catalog songs and Spanish/Tamil text with the user; check "The Nights" (Avicii) and "Hukum" (Anirudh) before adding them (`F5`); mark songs `verified=1` only after user confirmation. (Then rebuild `data/embeddings.sql` if `data/seed.sql` changes.)
 - **A7:** Check provider quotas, then run `python scripts/evaluate.py --mode both --delay 8`.
 - **A8:** Update `README.md`, add GitHub Actions CI, run secret scan, and push to private GitHub repo only after user approval.

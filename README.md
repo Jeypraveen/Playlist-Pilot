@@ -6,9 +6,11 @@ in English, Spanish or Tamil, get a preview, and keep refining the same playlist
 AI playlists and chat already exist in some streaming apps. This is a portfolio project showing
 multilingual intent handling, multi-turn editing, agent orchestration and safe changes.
 
-**Status:** the backend and a minimal UI work locally with a scripted stand-in model. The real
-Gemini and Groq models have **not** been run, the 50-message evaluation has **not** been run,
-and nothing is deployed.
+**Status:** the backend, precomputed catalog embeddings (`data/embeddings.sql`), and a minimal UI
+work locally (103 automated tests passing). Live Gemini (`gemini-3.5-flash-lite`,
+`gemini-embedding-2`) and Groq (`openai/gpt-oss-120b`) calls—including English, Spanish, Tamil,
+Tanglish, and Groq fallback—have been verified (`API_VERIFICATION.md`). The 50-message evaluation
+(`scripts/evaluate.py`) has **not** been run yet, and nothing is deployed.
 
 ## Problem
 A list of songs is not enough. People want to adjust it ("more bass", "remove slow songs",
@@ -40,9 +42,16 @@ LLM: Gemini, retry, then Groq
 
 ## Safety rules enforced in Python
 - Songs are added only by catalog ids that a search returned.
-- A preview saves nothing to a playlist. Approve, undo and manual clicks are the only writes.
+- A preview saves nothing to a playlist. Approve, undo and manual clicks are the only writes, and
+  stale previews cannot overwrite newer manual edits (`409 stale_draft`).
 - Removing a song you added, or more than half a playlist, needs explicit confirmation.
-- The language is widened only if your message names the language or the song.
+- Explicit song counts and durations in the message (digits or en/es/ta/Tanglish number words) are
+  enforced even if the model omits `set_length`.
+- New playlists default to your preferred languages, or else the message's language (Tamil for
+  Tamil script/Tanglish, Spanish for Spanish, English for plain English); mixed languages are
+  returned only when asked or preferred, and unclear languages trigger one clarifying question.
+- Each chat request has a configurable wall-clock deadline (`CHAT_DEADLINE_SECONDS=45`), skips
+  retrying permanent `4xx` errors (except `408`/`429`), and falls back from Gemini to Groq.
 - Blocked artists and songs marked wrong are never picked.
 - Chat replies are fixed templates. Model text is limited to song reasons (120 characters),
   one question (200) and playlist names (80).

@@ -72,13 +72,47 @@ Previously (pre-A4), Tamil failed (`type: nothing`, 0 songs) due to `ops: Field 
 
 ---
 
-## 5. Not Tested Yet
+## 5. Deep Review Fixes (R1–R11) Live Re-Verification (2026-12-09)
+
+After fixing R1–R11 (`4bc553f`..`59b0c03` — `temperature=0.2` on Gemini, 45s per-chat deadline, no permanent-4xx retries, R2 message count/duration enforcement, R3 user-added song accuracy, R4 language defaults + Tanglish + unclear-language prompt, R8 `MIGRATIONS[2]`):
+
+### 5.1 Paced Suite (`8s` Delay Between Runs — Matching `--delay 8` Free-Tier Pacing)
+All **12/12 runs passed** in **3 steps** (`2.40s – 4.34s`), with **zero** provider errors, **zero** `JSONDecodeError`s, and **zero** cross-language pollution:
+
+| Language / Script | Prompt | Run | Outcome | Steps | Time | Songs & Language | Notes |
+|---|---|---|---|---|---|---|---|
+| English | `"rainy night drive, sad but not too slow"` | 1 | **PASS** | 3 | `3.18s` | 10 (`english`) | R4 fixed earlier `en/es/ta` mixing |
+| English | `"rainy night drive, sad but not too slow"` | 2 | **PASS** | 3 | `3.94s` | 10 (`english`) | `english` only, loosened mood |
+| English | `"rainy night drive, sad but not too slow"` | 3 | **PASS** | 3 | `3.24s` | 10 (`english`) | `english` only, loosened mood |
+| Spanish | `"hazme una lista de fiesta en español de 6 canciones"` | 1 | **PASS** | 3 | `3.40s` | 6 (`spanish`) | Exact 6 Spanish songs |
+| Spanish | `"hazme una lista de fiesta en español de 6 canciones"` | 2 | **PASS** | 3 | `3.85s` | 6 (`spanish`) | Exact 6 Spanish songs |
+| Spanish | `"hazme una lista de fiesta en español de 6 canciones"` | 3 | **PASS** | 3 | `2.40s` | 6 (`spanish`) | Exact 6 Spanish songs |
+| Tamil | `"மழை இரவுக்கு அமைதியான தமிழ் பாடல்கள் 5 வேண்டும்"` | 1 | **PASS** | 3 | `3.22s` | 5 (`tamil`) | Exact 5 Tamil songs |
+| Tamil | `"மழை இரவுக்கு அமைதியான தமிழ் பாடல்கள் 5 வேண்டும்"` | 2 | **PASS** | 3 | `4.34s` | 5 (`tamil`) | Exact 5 Tamil songs |
+| Tamil | `"மழை இரவுக்கு அமைதியான தமிழ் பாடல்கள் 5 வேண்டும்"` | 3 | **PASS** | 3 | `2.44s` | 5 (`tamil`) | Exact 5 Tamil songs |
+| Tanglish | `"mazhai night drive ku sad songs venum"` | 1 | **PASS** | 3 | `2.93s` | 10 (`tamil`) | Detected Tanglish -> Tamil songs & Tamil reply |
+| Tanglish | `"mazhai night drive ku sad songs venum"` | 2 | **PASS** | 3 | `2.84s` | 10 (`tamil`) | Detected Tanglish -> Tamil songs & Tamil reply |
+| Tanglish | `"mazhai night drive ku sad songs venum"` | 3 | **PASS** | 3 | `2.83s` | 5 (`tamil`) | Detected Tanglish -> Tamil songs & Tamil reply |
+
+### 5.2 Unpaced Burst Run (`2s` Delay Between Runs — Free-Tier Rate-Limit Stress)
+Before increasing inter-run sleep from `2s` to `8s`, firing 12 consecutive 3-step chats (~46 RPM) produced **9/12 `create` passes** and **3 simultaneous dual-provider `429` rate-limit errors**:
+- **Passed (9/12):**
+  - English Runs 1–3: **PASS** (`english` only; 3, 10, and 4 songs in `3.94s`, `3.79s`, `3.21s`).
+  - Spanish Runs 1–3: **PASS** (6 `spanish` songs each in `3.92s`, `3.27s`, `3.34s`; in Run 3 Editor omitted `set_length` and **R2** enforced 6).
+  - Tamil Runs 1–2: **PASS** (5 `tamil` songs each in `4.99s`, `5.90s`; in both runs Editor omitted `set_length` and **R2** enforced 5 instead of 10).
+  - Tanglish Run 3: **PASS** (10 `tamil` songs in `4.49s` once the 1-minute RPM window rolled over).
+- **Rate-limit failures (3/12):**
+  - Tamil Run 3 (`3.64s`), Tanglish Run 1 (`1.93s`), Tanglish Run 2 (`2.00s`): Gemini hit `429 ClientError` and Groq simultaneously hit `429 RateLimitError`; `FallbackLLM` failed gracefully in `1.93s–3.64s` with the Tamil `"ai_down"` message and left playlists untouched.
+
+---
+
+## 6. Not Tested Yet
 - Full 50-message evaluation (`scripts/evaluate.py --mode both --delay 8`) — scheduled for Stage A7.
 - Song catalog accuracy and Spanish/Tamil wording verification — scheduled for Stage A6.
 - Multi-turn edits, approve/undo flows against live LLM, and `frontend/app.js` in browser.
 
 ---
 
-## 6. Historical Pre-A4 Failure Notes (Resolved in A4)
+## 7. Historical Pre-A4 Failure Notes (Resolved in A4 & Deep Review)
 1. **Tamil chat failure & Editor step-3 failures (`ops: Field required`):** Fixed in A4 (`a00b740`) by clarifying `EDITOR_TOOLS` and normalizing flattened tool-call arguments; zero `ops: Field required` errors occurred across all 10 Stage A5 live runs.
 2. **Cold-start `warm_embeddings` 429:** Fixed in A4 (`a00b740`) with batch pacing + backoff retry and resolved in A5 (`e0d11fa`) by precomputing `data/embeddings.sql`.
