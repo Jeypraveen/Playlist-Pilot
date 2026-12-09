@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from rapidfuzz import fuzz, utils
 
+from . import messages
 from . import models as m
 from .search import Profile, Searcher, artist_score, base_title, mood_tags, primary_artist
 
@@ -143,6 +144,184 @@ def languages_in(message: str) -> set[str]:
         return word in text or (len(word) >= 5 and any(fuzz.ratio(t, word) >= 80 for t in tokens))
 
     return {lang for lang, words in LANGUAGE_WORDS.items() if any(map(mentioned, words))}
+
+
+_SPANISH_MARKERS = {
+    "quiero",
+    "canciones",
+    "cancion",
+    "lista",
+    "para",
+    "ponme",
+    "quita",
+    "añade",
+    "anade",
+    "agrega",
+    "más",
+    "hazme",
+    "dame",
+    "musica",
+    "música",
+    "fiesta",
+    "triste",
+    "tristes",
+    "alegre",
+    "alegres",
+    "noche",
+    "lluvia",
+    "relajada",
+    "relajado",
+    "romantica",
+    "romántica",
+    "lenta",
+    "lentas",
+    "rapida",
+    "rápida",
+    "rápidas",
+    "bajo",
+    "cambia",
+    "cambiala",
+    "cámbiala",
+    "llamala",
+    "llámala",
+    "ordena",
+    "elimina",
+    "repetidas",
+    "porfa",
+    "minutos",
+    "cosinar",
+    "cocinar",
+    "verano",
+    "fuego",
+    "hola",
+    "una",
+    "unas",
+    "las",
+    "los",
+    "dure",
+    "cinco",
+    "diez",
+    "doce",
+    "quince",
+    "veinte",
+    "treinta",
+    "cuarenta",
+}
+_ENGLISH_PROSE = {
+    "the",
+    "and",
+    "for",
+    "with",
+    "not",
+    "too",
+    "but",
+    "make",
+    "give",
+    "gimme",
+    "want",
+    "need",
+    "some",
+    "songs",
+    "song",
+    "tracks",
+    "track",
+    "music",
+    "rainy",
+    "night",
+    "drive",
+    "driving",
+    "sad",
+    "happy",
+    "hapy",
+    "slow",
+    "fast",
+    "calm",
+    "evening",
+    "morning",
+    "cooking",
+    "upbeat",
+    "heavy",
+    "soft",
+    "quiet",
+    "angry",
+    "romantic",
+    "sleep",
+    "study",
+    "road",
+    "trip",
+    "please",
+    "something",
+    "another",
+    "feel",
+    "like",
+    "similar",
+    "minutes",
+    "minute",
+    "hour",
+    "hits",
+}
+_MUSIC_LOANWORDS = {
+    "playlist",
+    "playlists",
+    "mix",
+    "party",
+    "rock",
+    "pop",
+    "chill",
+    "bass",
+    "tempo",
+    "dj",
+    "club",
+    "workout",
+    "gym",
+    "vibe",
+    "vibes",
+    "beat",
+    "beats",
+    "dance",
+}
+_ANY_LANGUAGE_RE = re.compile(
+    r"(?:any language|all languages|mixed languages?|multilingual|every language|"
+    r"cualquier idioma|todos los idiomas|varios idiomas|எந்த மொழி|எல்லா மொழி)"
+)
+
+
+def resolve_new_playlist_languages(
+    message: str, preferred_languages: list[str]
+) -> tuple[str, list[str], bool]:
+    """Return (status, languages, enforced) for a new playlist request.
+
+    status is 'ok' or 'unclear'. When enforced is True, Python overrides conflicting LLM guesses.
+    """
+    text = message.lower()
+    if _ANY_LANGUAGE_RE.search(text):
+        return "ok", ["english", "spanish", "tamil"], True
+    mentioned = sorted(languages_in(message))
+    if mentioned:
+        return "ok", mentioned, True
+
+    words = set(re.findall(r"[a-záéíóúüñ]+", text))
+    has_ta_script = bool(re.search(r"[஀-௿]", message))
+    has_tanglish = bool(words & messages.TANGLISH_MARKERS)
+    has_ta = has_ta_script or has_tanglish
+    has_es = bool(re.search(r"[¿¡ñáéíóúü]", text)) or bool(words & _SPANISH_MARKERS)
+    has_en_prose = bool(words & _ENGLISH_PROSE)
+    has_en_any = has_en_prose or bool(words & _MUSIC_LOANWORDS)
+
+    # Conflicting language signals (e.g. Spanish + Tamil, or Spanish + English prose) -> unclear
+    if (has_ta and has_es) or (has_es and has_en_prose):
+        return "unclear", [], True
+    if has_ta:
+        return "ok", ["tamil"], True
+    if has_es:
+        return "ok", ["spanish"], True
+    if preferred_languages:
+        if has_en_any:
+            return "ok", list(preferred_languages), True
+        return "unclear", [], True
+    if has_en_any:
+        return "ok", ["english"], False
+    return "unclear", [], True
 
 
 def named_in_message(title: str, message: str) -> bool:

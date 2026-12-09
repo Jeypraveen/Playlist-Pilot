@@ -628,3 +628,103 @@ def test_stale_draft_cannot_be_silently_rebased_by_chat_or_feedback(client):
     discarded = client.chat("cancel", pid)
     assert discarded["type"] == "discarded"
     assert 41 in [i["song_id"] for i in client.get(f"/playlists/{pid}").json()["items"]]
+
+
+@pytest.mark.parametrize(
+    "message,curator_langs,expected_lang",
+    [
+        ("rainy night drive, sad but not too slow", [], "english"),
+        ("canciones tristes para una noche de lluvia", [], "spanish"),
+        ("சோகமான பாடல்கள் 5 போடு", [], "tamil"),
+        ("mazhai night drive ku sad songs venum", ["english"], "tamil"),
+    ],
+)
+def test_unspecified_language_defaults_to_message_language(
+    client, message, curator_langs, expected_lang
+):
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", query="sad night", languages=curator_langs, limit=6)),
+        lambda d: calls(
+            call(
+                "propose_changes",
+                ops=[
+                    {"op": "rename", "name": "Mood Mix"},
+                    {"op": "add_songs", "songs": [{"song_id": i} for i in found_ids(d)[:5]]},
+                ],
+                new_playlist=True,
+                brief={"languages": [], "moods": [], "description": ""},
+            )
+        ),
+    )
+    result = client.chat(message)
+    assert result["type"] == "create"
+    assert {i["language"] for i in result["draft"]["items"]} == {expected_lang}
+    client.delete("/draft")
+
+
+def test_mixed_languages_returned_when_requested_or_preferred(client):
+    # Explicit mixed-language message ("english and tamil")
+    client.llm.script(
+        delegate("curator"),
+        calls(
+            call("search_catalog", languages=["english"], limit=3),
+            call("search_catalog", languages=["tamil"], limit=3),
+        ),
+        lambda d: calls(
+            call(
+                "propose_changes",
+                ops=[
+                    {"op": "rename", "name": "Bilingual"},
+                    {"op": "add_songs", "songs": [{"song_id": i} for i in found_ids(d)]},
+                ],
+                new_playlist=True,
+                brief={"languages": [], "moods": [], "description": ""},
+            )
+        ),
+    )
+    mixed = client.chat("give me english and tamil songs for a drive")
+    assert {i["language"] for i in mixed["draft"]["items"]} == {"english", "tamil"}
+    client.delete("/draft")
+
+    # Profile preferred_languages with multiple languages
+    client.put("/profile", {"preferred_languages": ["spanish", "tamil"]})
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", query="party", limit=10)),
+        propose_found(8, name="Preferred Mix"),
+    )
+    pref = client.chat("upbeat party playlist")
+    assert {i["language"] for i in pref["draft"]["items"]} <= {"spanish", "tamil"}
+    client.delete("/draft")
+
+
+@pytest.mark.parametrize(
+    "unclear_msg",
+    [
+        "quiero canciones for a rainy night drive",
+        "🎵 ???",
+    ],
+)
+def test_unclear_or_conflicting_language_asks_one_question_without_guessing(client, unclear_msg):
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", query="rainy night", limit=5)),
+        calls(
+            call("ask_user", question="Which language would you like: English, Spanish, or Tamil?")
+        ),
+    )
+    asked = client.chat(unclear_msg)
+    assert asked["type"] == "question" and asked["draft"] is None
+    assert any("language is unclear" in e["result"] for e in asked["log"])
+
+    # Answering the question resolves the ambiguity cleanly on the next turn.
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", query="rainy night", limit=5)),
+        propose_found(5, name="Resolved"),
+    )
+    resolved = client.chat("spanish")
+    assert resolved["type"] == "create"
+    assert {i["language"] for i in resolved["draft"]["items"]} == {"spanish"}
+    client.delete("/draft")

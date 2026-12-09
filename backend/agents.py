@@ -23,6 +23,7 @@ from .operations import (
     languages_in,
     query_in_message,
     requested_length,
+    resolve_new_playlist_languages,
     wants_collection,
 )
 from .search import load_profile
@@ -45,9 +46,10 @@ SUPERVISOR_TOOLS = """You are the Supervisor. Pick exactly one tool:
 a mood or sound that needs new specific songs).
 - editor {"task": "..."}: change the existing playlist with no lookup (remove, reorder, rename, \
 length, more/less bass or tempo, change language, duplicates, swap a version).
-- ask_user {"question": "..."}: ONLY if you cannot tell what to do (or if the user asks to edit \
-two different playlists in one message—ask which playlist to work on first). One short question \
-in the user's language. Prefer sensible defaults over asking.
+- ask_user {"question": "..."}: ONLY if you cannot tell what to do (for example, the desired song \
+language is unclear from a mixed/ambiguous message, or the user asks to edit two different \
+playlists in one message). One short question in the user's language; never guess an unclear \
+language. Prefer sensible defaults over asking when the message language is clear.
 - refuse {}: not a music playlist task, or a request for lyrics.
 - undo_preview {}: the user wants to revert the last saved change.
 Also add "reply_language": "en" | "es" | "ta" at the top level, matching the user's message.
@@ -60,6 +62,7 @@ CURATOR_TOOLS = """You are the Curator. Find songs. You may make several calls a
 energetic, romantic, angry, nostalgic, dreamy, party. tempo: slow|medium|fast. \
 bass: low|medium|high. Omit anything the user did not ask for.
 - similar_songs {"song_id": 1, "limit": 5}
+- ask_user {"question": "..."}  (only if search_catalog reports that the language is unclear)
 Add "done": true at the top level when these calls are all the searching you need (default)."""
 
 EDITOR_TOOLS = """You are the Editor. Always reply as \
@@ -80,7 +83,8 @@ EDITOR_TOOLS = """You are the Editor. Always reply as \
   {"op":"remove_duplicates"}
   {"op":"replace_song","song_id":1}
   For a brand new playlist set new_playlist true, give a rename op, add_songs, and a brief with \
-only the languages the user asked for (empty if none). If they gave a size add set_length.
+the target language(s) (Tamil for Tamil/Tanglish, Spanish for Spanish, English for plain English, \
+or multiple only when asked). If they gave a size add set_length.
 - get_playlist {}
 - curator {"task": "..."}  (only if you need songs searched first and no search results exist yet)
 - undo_preview {}
@@ -170,12 +174,27 @@ def context(run: Run) -> str:
 def search_catalog(run: Run, args: dict) -> tuple[str, str]:
     parsed = m.SearchArgs.model_validate({k: v for k, v in args.items() if v is not None})
     allowed = run.working["brief"]["languages"]
-    mentioned = languages_in(run.message)
+    mentioned = languages_in(run.ops.message)
+    named_lookup = bool(parsed.title or parsed.artist)
     if allowed and run.working["items"]:
         # Keep the playlist's language unless the user named another one.
         permitted = [x for x in parsed.languages if x in allowed or x in mentioned]
-        named_lookup = parsed.title or parsed.artist
         parsed.languages = permitted or ([] if named_lookup else allowed)
+    elif not run.working["items"] and not named_lookup:
+        status, resolved, enforced = resolve_new_playlist_languages(
+            run.ops.message, run.ops.profile.preferred_languages
+        )
+        if status == "unclear" and not run.pending_question:
+            raise OperationError(
+                "song language is unclear; use ask_user to ask which language "
+                "(English, Spanish, or Tamil) the user wants"
+            )
+        if resolved:
+            if enforced:
+                permitted = [x for x in parsed.languages if x in resolved]
+                parsed.languages = permitted or list(resolved)
+            elif not parsed.languages:
+                parsed.languages = list(resolved)
     result = run.ops.searcher.search(parsed, run.ops.profile)
     run.ops.seen_ids |= {s["id"] for s in result["songs"]}
     if parsed.title and query_in_message(parsed.title, run.ops.message):
@@ -228,6 +247,29 @@ def propose_changes(run: Run, args: dict) -> tuple[str, str]:
         start["brief"] = parsed.brief.model_dump()
     elif parsed.brief and parsed.brief.description:
         start["brief"]["description"] = parsed.brief.description
+    if is_new:
+        status, resolved, enforced = resolve_new_playlist_languages(
+            run.ops.message, run.ops.profile.preferred_languages
+        )
+        has_named_add = any(
+            op.op == "add_songs"
+            and any(
+                c.song_id in run.ops.named_ids or c.song_id in run.ops.reference_ids
+                for c in op.songs
+            )
+            for op in parsed.ops
+        )
+        if status == "unclear" and not run.pending_question and not has_named_add:
+            raise OperationError(
+                "song language is unclear; use ask_user to ask which language "
+                "(English, Spanish, or Tamil) the user wants"
+            )
+        if resolved and len(resolved) < 3:
+            if enforced:
+                kept = [x for x in start["brief"]["languages"] if x in resolved]
+                start["brief"]["languages"] = kept or list(resolved)
+            elif not start["brief"]["languages"] and not has_named_add:
+                start["brief"]["languages"] = list(resolved)
     new = apply_operations(start, parsed.ops, run.ops)
     if new["items"] and not any(op.op == "set_length" for op in parsed.ops):
         explicit = requested_length(run.ops.message, run.ops.max_size, is_new=is_new)
@@ -289,7 +331,7 @@ TERMINAL = {"asked": "question", "refused": "refusal", "undo": "undo", "proposed
 WORKERS = ("curator", "editor")
 ALLOWED = {
     "supervisor": {"curator", "editor", "ask_user", "refuse", "undo_preview", "get_playlist"},
-    "curator": {"search_catalog", "similar_songs"},
+    "curator": {"search_catalog", "similar_songs", "ask_user"},
     "editor": {"propose_changes", "get_playlist", "undo_preview", "ask_user", "curator"},
     "solo": set(TOOLS),
 }

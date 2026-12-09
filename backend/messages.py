@@ -118,14 +118,62 @@ CONFIRM_PHRASES = {
 }
 
 
+TANGLISH_MARKERS = {
+    "enaku",
+    "enakku",
+    "venum",
+    "vendum",
+    "paattu",
+    "paatu",
+    "pattu",
+    "paadal",
+    "paadalkal",
+    "mazhai",
+    "iravu",
+    "kaadhal",
+    "kadhal",
+    "kuthu",
+    "konjam",
+    "innum",
+    "romba",
+    "nalla",
+    "sogamana",
+    "sogam",
+    "santhosham",
+    "amaithiyana",
+    "pannu",
+    "podu",
+    "podunga",
+    "thooku",
+    "thookitu",
+    "maathu",
+    "maari",
+    "madhiri",
+    "ellam",
+    "nimidam",
+    "nimisham",
+    "pattiyal",
+    "sollu",
+}
+
+
 def detect_language(message: str) -> str:
     if re.search(r"[஀-௿]", message):
         return "ta"
-    if re.search(
-        r"[¿¡ñáéíóú]|\b(quiero|canciones|lista|para|ponme|quita|añade|más|guardar|"
-        r"guárdala|guardala|aprobar|aplicar|cancelar|descartar|deshacer|deshaz|vale|confirmar)\b",
-        message.lower(),
-    ):
+    lowered = message.lower()
+    words = set(re.findall(r"[a-záéíóúüñ]+", lowered))
+    has_ta = bool(words & TANGLISH_MARKERS)
+    has_es = bool(
+        re.search(
+            r"[¿¡ñáéíóú]|\b(quiero|canciones|lista|para|ponme|quita|añade|más|guardar|"
+            r"guárdala|guardala|aprobar|aplicar|cancelar|descartar|deshacer|deshaz|vale|"
+            r"confirmar|hazme|musica|fiesta|tristes|alegres|noche|lluvia|relajada|minutos)\b",
+            lowered,
+        )
+    )
+    if has_ta and not has_es:
+        return "ta"
+    if has_es and not has_ta:
         return "es"
     return "en"
 
