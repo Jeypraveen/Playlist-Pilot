@@ -87,7 +87,6 @@ EDITOR_TOOLS = """You are the Editor. Always reply as \
 the target language(s) (Tamil for Tamil/Tanglish, Spanish for Spanish, English for plain English, \
 or multiple only when asked). If they gave a size add set_length.
 - get_playlist {}
-- curator {"task": "..."}  (only if you need songs searched first and no search results exist yet)
 - undo_preview {}
 - ask_user {"question": "..."}
 If a requested song was not found, never substitute it; just do the other tasks, and if there \
@@ -340,7 +339,11 @@ ALLOWED = {
 PROMPTS = {
     "supervisor": SUPERVISOR_TOOLS,
     "curator": CURATOR_TOOLS,
-    "editor": EDITOR_TOOLS,
+    "editor": (
+        f"{EDITOR_TOOLS}\n"
+        '- curator {"task": "..."}  (only if you need songs searched first and no search '
+        "results exist yet)"
+    ),
     "solo": (
         "You work alone and have every tool: search_catalog, similar_songs, get_playlist, "
         "propose_changes, undo_preview, ask_user, refuse.\n"

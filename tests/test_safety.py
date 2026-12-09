@@ -434,3 +434,13 @@ def test_migration_v1_to_v2_preserves_existing_data(tmp_path):
         assert repo.pending_question(sid) is None
     finally:
         conn.close()
+
+
+def test_solo_prompt_only_advertises_allowed_tools():
+    from backend.agents import ALLOWED, PROMPTS
+
+    assert 'curator {"task"' in PROMPTS["editor"]
+    assert "curator" in ALLOWED["editor"]
+    assert 'curator {"task"' not in PROMPTS["solo"]
+    assert 'editor {"task"' not in PROMPTS["solo"]
+    assert "curator" not in ALLOWED["solo"]
