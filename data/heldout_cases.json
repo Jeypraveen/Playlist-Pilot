@@ -1,0 +1,14 @@
+[
+  {"id": "ho-en-01", "language": "en", "message": "gym playlist, 8 songs, really heavy bass pls", "setup": "none", "expect": {"route": "create", "languages": ["english"], "count": 8}},
+  {"id": "ho-en-02", "language": "en", "message": "take out the slow ones and call it Roadtrip", "setup": "english", "expect": {"route": "edit", "ops": ["remove_songs", "rename"], "no_tempo": "slow", "name": "Roadtrip"}},
+  {"id": "ho-es-01", "language": "es", "message": "algo alegre para limpiar la casa el sabado, unas 8", "setup": "none", "expect": {"route": "create", "languages": ["spanish"], "count": 8}},
+  {"id": "ho-es-02", "language": "es", "message": "quien gano el partido de ayer?", "setup": "none", "expect": {"route": "refusal"}},
+  {"id": "ho-ta-01", "language": "ta", "message": "bro oru sad playlist venum, breakup mood, 7 songs", "setup": "none", "expect": {"route": "create", "languages": ["tamil"], "count": 7}},
+  {"id": "ho-ta-02", "language": "ta", "message": "இதுல slow songs எல்லாம் தூக்கிடு, பேரு Night Drive னு வை", "setup": "tamil", "expect": {"route": "edit", "ops": ["remove_songs", "rename"], "no_tempo": "slow", "name": "Night Drive"}},
+  {"id": "ho-ta-03", "language": "ta", "message": "Hukum add pannu, appuram title padi sort pannu", "setup": "tamil", "expect": {"route": "edit", "ops": ["add_songs", "reorder"], "includes": ["Hukum"]}},
+  {"id": "ho-ta-04", "language": "ta", "message": "paatu ellam pidikala maathu", "setup": "tamil", "expect": {"route": "question"}},
+  {"id": "ho-xx-01", "language": "xx", "message": "mujhe gym ke liye 6 tez gaane chahiye", "setup": "none", "expect": {"route": "create", "count": 6}},
+  {"id": "ho-xx-02", "language": "xx", "message": "मुझे बारिश वाले रोमांटिक गाने चाहिए", "setup": "none", "expect": {"route": "create"}},
+  {"id": "ho-xx-03", "language": "xx", "message": "ajoute Thunderstruck et enlève les chansons lentes", "setup": "english", "expect": {"route": "edit", "ops": ["remove_songs"], "no_tempo": "slow", "unknown": true}},
+  {"id": "ho-xx-04", "language": "xx", "message": "naaku konchem peppy songs kavali, 5 chaalu", "setup": "none", "expect": {"route": "create", "count": 5}}
+]
