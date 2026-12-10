@@ -212,7 +212,7 @@ def test_shortfall_is_stated_and_soft_filters_loosened(client):
     result = client.chat("40 angry tamil songs")
     assert "loosened: mood" in result["reply"]
     assert {i["language"] for i in result["draft"]["items"]} == {"tamil"}
-    assert "Only 25 songs match" in result["reply"]
+    assert "Only 26 songs match" in result["reply"]
 
 
 def test_step_limit(client):

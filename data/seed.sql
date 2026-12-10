@@ -1,6 +1,7 @@
 -- Catalog seed. Safe to rerun (INSERT OR IGNORE).
--- verified = 0: not checked against an external source. Durations are approximate.
--- mood, tempo, bass are AI-assisted tags, not measurements. No lyrics.
+-- verified = 1: title, artist (composer for Tamil film songs), language, approximate
+-- duration and vocals checked against external sources. verified = 0: not yet confirmed.
+-- mood, tempo, bass are subjective AI-assisted labels, not audio measurements. No lyrics.
 INSERT OR IGNORE INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,description,added_source,verified) VALUES (1,'Blinding Lights','The Weeknd','english',200,'energetic,nostalgic','fast','high','male','Synthwave pop with a driving beat; night city drive.','seed',1);
 INSERT OR IGNORE INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,description,added_source,verified) VALUES (2,'Save Your Tears','The Weeknd','english',215,'nostalgic,sad','medium','medium','male','Glossy 80s style pop about regret.','seed',1);
 INSERT OR IGNORE INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,description,added_source,verified) VALUES (3,'Starboy','The Weeknd','english',230,'energetic,angry','medium','high','male','Dark pop with heavy low end.','seed',1);
@@ -101,3 +102,5 @@ INSERT OR IGNORE INTO songs (id,title,artist,language,duration_sec,mood,tempo,ba
 INSERT OR IGNORE INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,description,added_source,verified) VALUES (98,'The Life of Ram','Govind Vasantha','tamil',350,'chill,nostalgic','medium','low','male','Reflective travelling song.','seed',0);
 INSERT OR IGNORE INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,description,added_source,verified) VALUES (99,'Enjoy Enjaami','Dhee and Arivu','tamil',280,'energetic,happy','medium','high','duet','Folk-hip hop with a deep groove.','seed',1);
 INSERT OR IGNORE INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,description,added_source,verified) VALUES (100,'Megham Karukkatha','Anirudh Ravichander','tamil',292,'happy,chill,romantic','medium','medium','male','Easy breezy rain-cloud pop.','seed',1);
+INSERT OR IGNORE INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,description,added_source,verified) VALUES (101,'The Nights','Avicii','english',176,'happy,energetic','fast','high','male','Uplifting folktronica and progressive house anthem about living a memorable life.','seed',1);
+INSERT OR IGNORE INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,description,added_source,verified) VALUES (102,'Hukum','Anirudh Ravichander','tamil',207,'energetic,party','fast','high','male','High-energy Tamil mass anthem with pounding percussion and driving bass.','seed',1);

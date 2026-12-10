@@ -174,8 +174,9 @@ def test_catalog_shape(repo):
     counts = {
         lang: sum(s["language"] == lang for s in songs) for lang in ("english", "spanish", "tamil")
     }
-    assert counts == {"english": 40, "spanish": 35, "tamil": 25}
-    assert not any(s["verified"] for s in songs)
+    assert counts == {"english": 41, "spanish": 35, "tamil": 26}
+    assert sum(s["verified"] for s in songs) == 100
+    assert {s["id"] for s in songs if not s["verified"]} == {86, 98}
 
 
 def test_transaction_rolls_back(repo):
@@ -189,7 +190,7 @@ def test_transaction_rolls_back(repo):
 def test_search_is_parameterised(repo):
     assert repo.search_songs_text("' OR 1=1 --") == []
     assert repo.search_songs_text("%") == []
-    assert len(repo.all_songs()) == 100
+    assert len(repo.all_songs()) == 102
 
 
 @pytest.mark.parametrize(
@@ -213,7 +214,7 @@ def test_unrelated_title_does_not_match(repo):
 
 def test_embeddings_are_cached(repo):
     embedder = FakeEmbedder()
-    assert sync_embeddings(repo, embedder) == 100
+    assert sync_embeddings(repo, embedder) == 102
     assert sync_embeddings(repo, embedder) == 0
     searcher = Searcher(repo, embedder)
     before = embedder.calls
@@ -255,9 +256,9 @@ def test_sync_embeddings_retries_on_transient_error(repo):
             return [[1.0, float("bass" in t.lower()), float(len(t) % 7)] for t in texts]
 
     embedder = FlakyEmbedder()
-    assert sync_embeddings(repo, embedder, batch_pause=0.0, retry_delays=(0.0,)) == 100
-    assert embedder.calls == 3
-    assert len(repo.song_embeddings()) == 100
+    assert sync_embeddings(repo, embedder, batch_pause=0.0, retry_delays=(0.0,)) == 102
+    assert embedder.calls == 4
+    assert len(repo.song_embeddings()) == 102
 
     # LimitError must propagate immediately without retrying.
     calls_seen = 0
@@ -539,7 +540,7 @@ def test_health_uses_song_count_and_prune_counters_removes_yesterday_minutes(
 
     monkeypatch.setattr(Repository, "all_songs", forbid_all_songs)
     res = http.get("/api/health")
-    assert res.status_code == 200 and res.json() == {"status": "ok", "songs": 100}
+    assert res.status_code == 200 and res.json() == {"status": "ok", "songs": 102}
 
     # Yesterday's ISO minute counter and daily counter are pruned; today's remain.
     yesterday = repo.conn.execute("SELECT date('now', '-1 day')").fetchone()[0]
