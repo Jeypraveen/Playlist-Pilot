@@ -345,9 +345,9 @@ class PlaylistService:
             return self._reply(message, messages.say(language, key), "error", run.log)
         self.repo.clear_pending_question(self.sid)
         self.repo.add_log(self.sid, run.log)
-        return self._finish_chat(
-            run, message, playlist, run.reply_language or language, matching_draft
-        )
+        # Reply in Spanish/Tamil only when the message has clear signals for that language.
+        reply_lang = language if language in ("es", "ta") else "en"
+        return self._finish_chat(run, message, playlist, reply_lang, matching_draft)
 
     def _finish_chat(
         self, run, message: str, playlist: dict | None, language: str, draft: dict | None

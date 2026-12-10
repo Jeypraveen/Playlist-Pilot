@@ -158,20 +158,127 @@ TANGLISH_MARKERS = {
 }
 
 
+SPANISH_MARKERS = {
+    "quiero",
+    "canciones",
+    "canción",
+    "cancion",
+    "lista",
+    "para",
+    "ponme",
+    "quita",
+    "añade",
+    "anade",
+    "más",
+    "mas",
+    "guardar",
+    "guárdala",
+    "guardala",
+    "aprobar",
+    "aplicar",
+    "cancelar",
+    "descartar",
+    "deshacer",
+    "deshaz",
+    "vale",
+    "confirmar",
+    "hazme",
+    "musica",
+    "música",
+    "fiesta",
+    "tristes",
+    "triste",
+    "alegre",
+    "alegres",
+    "noche",
+    "lluvia",
+    "relajada",
+    "minutos",
+    "tranquilo",
+    "tranquila",
+    "cambia",
+    "cambiala",
+    "cámbiala",
+    "elimina",
+    "repetidas",
+    "ordena",
+    "título",
+    "titulo",
+    "escríbeme",
+    "escribeme",
+    "letra",
+    "graves",
+    "favor",
+    "porfa",
+    "romantica",
+    "romántica",
+    "llamala",
+    "llámala",
+    "algo",
+    "quien",
+    "quién",
+    "gano",
+    "ganó",
+    "partido",
+    "ayer",
+    "lentas",
+    "ponle",
+    "nombre",
+    "dure",
+    "ultimo",
+    "último",
+    "cambio",
+    "español",
+    "espanol",
+    "inglés",
+    "ingles",
+}
+
+OTHER_LANGUAGE_MARKERS = {
+    # French
+    "je",
+    "veux",
+    "des",
+    "les",
+    "une",
+    "pour",
+    "avec",
+    "sans",
+    "chansons",
+    "chanson",
+    "ajoute",
+    "enlève",
+    "enleve",
+    "calmes",
+    "musique",
+    "lentes",
+    # German
+    "ich",
+    "brauche",
+    "musik",
+    "zum",
+    "lieder",
+    "lied",
+    "für",
+    "und",
+    "mit",
+    "bitte",
+}
+
+
 def detect_language(message: str) -> str:
+    """Return 'ta' or 'es' only on clear Tamil/Spanish signals; otherwise 'en'."""
     if re.search(r"[஀-௿]", message):
         return "ta"
     lowered = message.lower()
-    words = set(re.findall(r"[a-záéíóúüñ]+", lowered))
-    has_ta = bool(words & TANGLISH_MARKERS)
-    has_es = bool(
-        re.search(
-            r"[¿¡ñáéíóú]|\b(quiero|canciones|lista|para|ponme|quita|añade|más|guardar|"
-            r"guárdala|guardala|aprobar|aplicar|cancelar|descartar|deshacer|deshaz|vale|"
-            r"confirmar|hazme|musica|fiesta|tristes|alegres|noche|lluvia|relajada|minutos)\b",
-            lowered,
-        )
+    words = set(re.findall(r"[a-záéíóúüñàâçèêëîïôùûœäöß]+", lowered))
+    has_other = bool(words & OTHER_LANGUAGE_MARKERS) or bool(
+        re.search(r"[çèêàâôûœäöß]|[\u0900-\u097f]", lowered)
     )
+    has_ta = bool(words & TANGLISH_MARKERS)
+    has_es = bool(re.search(r"[¿¡ñ]", lowered)) or bool(words & SPANISH_MARKERS)
+    if has_other and not has_ta and not re.search(r"[¿¡ñ]", lowered):
+        return "en"
     if has_ta and not has_es:
         return "ta"
     if has_es and not has_ta:

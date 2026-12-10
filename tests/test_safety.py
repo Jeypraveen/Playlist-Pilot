@@ -554,3 +554,36 @@ def test_health_uses_song_count_and_prune_counters_removes_yesterday_minutes(
         r["period"] for r in repo.conn.execute("SELECT period FROM usage_counters").fetchall()
     }
     assert periods == {f"{today_utc}T12:00", today_utc}
+
+
+def test_detect_language_does_not_reply_spanish_to_french_or_other_languages(client):
+    from backend.messages import detect_language
+
+    from .conftest import delegate, propose
+
+    # French, German, Hindi, Hinglish, and English must all resolve to 'en'.
+    for msg in (
+        "ajoute Thunderstruck et enlève les chansons lentes",
+        "je veux des chansons calmes pour dormir",
+        "mes chansons préférées pour l'été",
+        "Ich brauche Musik zum Joggen, 6 Lieder",
+        "मुझे पार्टी के लिए गाने चाहिए",
+        "mujhe gym ke liye 6 tez gaane chahiye",
+        "calm songs for a rainy drive",
+    ):
+        assert detect_language(msg) == "en", msg
+
+    # Clear Spanish and Tamil/Tanglish still resolve to 'es' and 'ta'.
+    assert detect_language("quiero algo tranquilo para dormir, 5 canciones") == "es"
+    assert detect_language("quien gano el partido de ayer?") == "es"
+    assert detect_language("bro oru sad playlist venum, 7 songs") == "ta"
+    assert detect_language("மழை இரவுக்கு அமைதியான தமிழ் பாடல்கள் வேண்டும்") == "ta"
+
+    # Even if the model emits reply_language='es' on a French message, reply stays English.
+    pid = client.make_playlist(4, "english")["id"]
+    sup = delegate("editor")
+    sup["reply_language"] = "es"
+    client.llm.script(sup, propose({"op": "rename", "name": "Calme"}))
+    res = client.chat("je veux des chansons calmes pour dormir", pid)
+    assert res["type"] == "edit"
+    assert res["reply"].startswith('Here is a preview of "Calme"')
