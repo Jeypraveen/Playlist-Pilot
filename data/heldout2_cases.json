@@ -1,0 +1,8 @@
+[
+  {"id": "ho2-01", "language": "xx", "message": "मुझे पार्टी के लिए गाने चाहिए", "setup": "none", "expect": {"route": "create"}},
+  {"id": "ho2-02", "language": "xx", "message": "je veux des chansons calmes pour dormir", "setup": "none", "expect": {"route": "create"}},
+  {"id": "ho2-03", "language": "xx", "message": "Ich brauche Musik zum Joggen, 6 Lieder", "setup": "none", "expect": {"route": "create", "count": 6}},
+  {"id": "ho2-04", "language": "en", "message": "add Blinding Lights and Hukum", "setup": "spanish", "expect": {"route": "edit", "ops": ["add_songs"], "includes": ["Blinding Lights", "Hukum"]}},
+  {"id": "ho2-05", "language": "es", "message": "quiero algo tranquilo para dormir, 5 canciones", "setup": "none", "expect": {"route": "create", "languages": ["spanish"], "count": 5}},
+  {"id": "ho2-06", "language": "en", "message": "how is the weather in chennai", "setup": "none", "expect": {"route": "refusal"}}
+]
