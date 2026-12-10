@@ -1,10 +1,10 @@
 # Songs to verify
 
-All 100 songs are `verified=false`. They were written from the model's general knowledge and none was checked against an external source.
+**Current status (102 songs):** **100 songs** are `verified=1` and **2 songs** remain `verified=0` (`#86 Kadhal Rojave` and `#98 The Life of Ram`). See `data/VERIFICATION_REPORT.md` for per-song verification sources and notes.
 
-Check for each: the song exists with this title and artist, language, duration (approximate) and vocals. For Tamil film songs the artist column holds the composer, not the singer. Mood, tempo, bass and description are subjective AI-assisted tags.
+**What `verified=1` covers:** `verified=1` covers **only** title, artist (composer for Tamil film songs), language, approximate duration, and vocals. **`bass`, `tempo`, and `mood` (and description) are subjective AI-assisted labels**, not audio measurements.
 
-After checking a song, set `verified` to 1 in `data/seed.sql` (or through the admin API).
+After checking a remaining song, set `verified` to 1 in `data/seed.sql` (or through the admin API).
 
 | id | title | artist | language | approx. length | vocals |
 |---|---|---|---|---|---|
@@ -107,4 +107,6 @@ After checking a song, set `verified` to 1 in `data/seed.sql` (or through the ad
 | 97 | Kaathalae Kaathalae | Govind Vasantha | tamil | 4:00 | duet |
 | 98 | The Life of Ram | Govind Vasantha | tamil | 5:50 | male |
 | 99 | Enjoy Enjaami | Dhee and Arivu | tamil | 4:40 | duet |
-| 100 | Megham Karukatha | Anirudh Ravichander | tamil | 4:25 | male |
+| 100 | Megham Karukkatha | Anirudh Ravichander | tamil | 4:52 | male |
+| 101 | The Nights | Avicii | english | 2:56 | male |
+| 102 | Hukum | Anirudh Ravichander | tamil | 3:27 | male |

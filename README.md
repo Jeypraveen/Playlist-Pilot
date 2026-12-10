@@ -105,9 +105,11 @@ information. The browser stores only a random session token.
   ([Render docs](https://render.com/docs/free)). The catalog is reseeded on startup; playlists,
   profiles, usage counters and admin edits are lost. The daily AI cap therefore resets too, so
   also set limits in your provider accounts.
-- **Catalog is unverified.** 100 songs written from model knowledge, all `verified=false`,
-  durations approximate. See `data/TO_VERIFY.md`.
-- Mood, tempo and bass are AI-assisted tags, not audio measurements.
+- **Catalog verification scope:** 100 of 102 songs are marked `verified=1` (2 remain `verified=0`:
+  `#86 Kadhal Rojave` and `#98 The Life of Ram`). `verified=1` covers **only** title, artist
+  (composer for Tamil film songs), language, approximate duration and vocals; `bass`, `tempo` and
+  `mood` are subjective AI-assisted labels, not audio measurements. See `data/TO_VERIFY.md` and
+  `data/VERIFICATION_REPORT.md`.
 - Spanish and Tamil reply templates need a native-speaker check. Some notes, tag-based reasons
   and profile text are English only.
 - Without embeddings, descriptive search matches English keywords only.
