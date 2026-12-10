@@ -194,6 +194,21 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
 
 ---
 
-## Next Stage (Paused — Awaiting User Instructions)
-- **A8:** Update `README.md` with real evaluation results and limits, add GitHub Actions CI for tests, lint, and secret scan, run `scan_secrets.py`, and push to a private GitHub repo only after user approval.
-- **Handover:** Create `HANDOFF_FOR_CLAUDE.md` with all required sections.
+## Stage A8 — Final Polish, CI, Secret Hygiene, Handoff & Push (Completed)
+
+- **Date:** 2026-12-10
+- **Commits:**
+  1. `5d5e196` — Rejected self-cancelling `add_songs` + `remove_songs` on the same `song_id` in `backend/operations.py:apply_operations()` with a retry hint and regression test (`tests/test_chat.py`); re-ran `ho2-04` (`multi`) alone (still failed due to Curator passing `languages=['spanish']` on title lookups — documented honestly in `data/EVALUATION_HELDOUT2.md`, `ho2-04` now a development case).
+  2. `e1b4a11` — Rewrote `README.md` concisely with architecture diagram, local setup, honest results across all three eval sets (with model calls, latency, and multi-vs-single trade-offs), and full limitations list.
+  3. `f92f850` — Added mock-only GitHub Actions CI workflow (`.github/workflows/ci.yml`) running `ruff check`, `ruff format --check`, `scripts/scan_secrets.py`, and `pytest -q` on push/PR with real API keys explicitly unset.
+  4. Created `HANDOFF_FOR_CLAUDE.md` for Phase B (Claude Opus deep review, UI, browser tests, deployment, case study, demo script).
+- **Secret Hygiene & Final Checks:**
+  - `git ls-files .env`: empty (untracked & ignored).
+  - Whole Git history secret scan (`git log --all -p`): **0 hits**.
+  - `pytest -q`, `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py`: all passed.
+- **GitHub Remote:** Added `origin` (`https://github.com/Jeypraveen/Playlist-Pilot.git`) and pushed `main`.
+
+---
+
+## Phase A Complete — Handed Off to Claude Opus
+See `HANDOFF_FOR_CLAUDE.md` for all Phase B tasks.
