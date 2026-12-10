@@ -2,7 +2,7 @@
 
 - **Run Date (UTC):** `2026-12-10T06:07:06+00:00` (`multi`), `2026-12-10T06:09:34+00:00` (`single`)
 - **Command:** `python scripts/evaluate.py --cases data/heldout_cases.json --mode both --delay 8 --out eval_results/heldout`
-- **Dataset:** `data/heldout_cases.json` — **12 user-authored held-out messages** (copied verbatim, zero edits, zero prompt/code tuning):
+- **Dataset:** `data/heldout_cases.json` — **12 messages written by a separate AI (Claude), NOT by the user** (copied verbatim, zero edits, zero prompt/code tuning at the time of this run). **Status note (Stage A7c):** These 12 cases informed two subsequent fixes (no refusal on unsupported languages; stricter `detect_language` for French/other languages) and are therefore **development cases from now on**, no longer a clean held-out set. All original results below are kept unchanged.
   - **8 Core Supported-Language Cases:** 2 English (`ho-en-01..02`), 2 Spanish (`ho-es-01..02`), 4 Tamil/Tanglish (`ho-ta-01..04`); 3 multi-task; 1 refusal.
   - **4 Unsupported-Language Stretch Cases (`ho-xx-01..04`):** Hinglish, Hindi (Devanagari), French, and Telugu (Latin script) — reported separately below.
 - **Models:** `gemini-3.5-flash-lite` (primary), `openai/gpt-oss-120b` (Groq fallback), `gemini-embedding-2:768` (embeddings).

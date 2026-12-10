@@ -169,8 +169,8 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
     - 4 failures in `single`: `en-14`, `en-20`, `ta-09`, `ta-10`.
   - **Cleanliness:** Zero prompt/code edits were needed after the evaluation, so the 50-case set remains a clean, untuned test. Full report saved in `data/EVALUATION_RESULTS.md`.
 
-- **Stage A7b — User-Authored Held-Out & Stretch Evaluation (`e7ddf36`, `b9c865c`):**
-  - Added `--cases` CLI option + `reply`/`operations`/`draft_songs` recording to `scripts/evaluate.py` (`e7ddf36`); saved 12 verbatim user cases to `data/heldout_cases.json` (`b9c865c`, no edits, no prompt/code tuning).
+- **Stage A7b — Claude-Authored Held-Out & Stretch Evaluation (`e7ddf36`, `b9c865c`) *(now development cases)*:**
+  - Added `--cases` CLI option + `reply`/`operations`/`draft_songs` recording to `scripts/evaluate.py` (`e7ddf36`); saved 12 verbatim messages written by a separate AI (Claude, NOT by the user) to `data/heldout_cases.json` (`b9c865c`, no edits, no prompt/code tuning at run time). Because these 12 cases informed the Stage A7c fixes, they are **development cases from now on** (all original results kept unchanged).
   - **8 Core Supported-Language Cases (`ho-en`, `ho-es`, `ho-ta`):**
     - `multi`: **7/8 (88%)** routing & completion (`en` 2/2, `es` 2/2, `ta` 3/4), **3/3 (100%)** multi-task, **1/1** refusal, **0** fake songs, **0** unapproved changes, **0** AI errors, median `4.76s` / p95 `10.90s`.
     - `single`: **7/8 (88%)** routing & completion, **3/3 (100%)** multi-task, **1/1** refusal, **0** fake songs, **0** unapproved changes, **0** AI errors, median `3.26s` / p95 `8.17s`.
