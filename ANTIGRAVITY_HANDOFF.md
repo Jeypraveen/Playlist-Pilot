@@ -148,7 +148,29 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
 
 ---
 
+## Stage A7 — #86 Decision & Full 50-Case Evaluation (Completed)
+
+- **Date:** 2026-12-10
+- **#86 Decision (`7f4eac3`):** Kept `#86 Kadhal Rojave` with `vocals='male'` and set `verified=1`, noting the MusicBrainz second-source confirmation (S. P. Balasubrahmanyam lead, Sujatha Mohan backing humming) in `data/VERIFICATION_REPORT.md`; updated `tests/test_safety.py`, `README.md`, and `data/TO_VERIFY.md` (`101` `verified=1`, `1` `verified=0` `#98`).
+- **Pre-eval API Check:** `scripts/verify_api.py` passed 3/3 (`gemini_chat` `1.44s`, `gemini_embeddings` `0.88s`, `groq_chat` `0.93s`). Noted `.env` mtime is still `2026-12-04 09:47:52` so user should double-check rotated keys were saved.
+- **Full Evaluation (`python scripts/evaluate.py --mode both --delay 8`, 16m54s, 0 quota errors, clean untuned first pass):**
+  - **Multi-Agent (`multi`, production):**
+    - Routing: **50/50 (100%)** (`en` 20/20, `es` 18/18, `ta` 12/12) — meets ≥90% target.
+    - Overall completion: **50/50 (100%)** (`en` 20/20, `es` 18/18, `ta` 12/12).
+    - Multi-task completion: **8/8 (100%)** (`en` 3/3, `es` 3/3, `ta` 2/2) — meets ≥80% target.
+    - Correct refusals: **4/4 (100%)**; fake songs added: **0**; unapproved changes: **0**; AI errors: **0**.
+    - Latency: median **1.82s**, p95 **4.03s**, avg **2.07s** (avg `2.24` steps; Gemini `111`, Groq `1`).
+  - **Single-Agent (`single`, baseline):**
+    - Routing: **48/50 (96%)** (`en` 19/20, `es` 18/18, `ta` 11/12).
+    - Overall completion: **46/50 (92%)** (`en` 18/20, `es` 18/18, `ta` 10/12).
+    - Multi-task completion: **6/8 (75%)** (`en` 2/3, `es` 3/3, `ta` 1/2).
+    - Correct refusals: **4/4 (100%)**; fake songs added: **0**; unapproved changes: **0**; AI errors: **0**.
+    - Latency: median **1.69s**, p95 **4.25s**, avg **2.05s** (avg `1.40` steps; Gemini `68`, Groq `2`).
+    - 4 failures in `single`: `en-14`, `en-20`, `ta-09`, `ta-10`.
+  - **Cleanliness:** Zero prompt/code edits were needed after the evaluation, so the 50-case set remains a clean, untuned test. Full report saved in `data/EVALUATION_RESULTS.md`.
+
+---
+
 ## Next Stage (Paused — Awaiting User Instructions)
-- **Optional (#86):** Apply user's decision on `#86 Kadhal Rojave` (`male` vs `duet` and `verified=1`).
-- **A7:** Check provider quotas, then run `python scripts/evaluate.py --mode both --delay 8`.
-- **A8:** Update `README.md`, add GitHub Actions CI, run secret scan, and push to private GitHub repo only after user approval.
+- **A8:** Update `README.md` with real evaluation results and limits, add GitHub Actions CI for tests, lint, and secret scan, run `scan_secrets.py`, and push to a private GitHub repo only after user approval.
+- **Handover:** Create `HANDOFF_FOR_CLAUDE.md` with all required sections.
