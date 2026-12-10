@@ -256,3 +256,12 @@ See `HANDOFF_FOR_CLAUDE.md` for all Phase B tasks.
   - Created offline resumable `scripts/grow_catalog.py` (writes `data/growth_candidates/<lang>.jsonl`, `data/GROWTH_REPORT.md`, `data/GROW_CANDIDATES.md`; never writes to `data/seed.sql`; not run during Stage R).
   - Added mock-only Phase 3 unit tests in `tests/test_hybrid.py` (`114 passed`).
 - **Checks:** `pytest -q`, `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py` all green.
+
+### Phase 4 & Phase 5 — Evaluation Gates, Docs & Merge to `main` (Completed)
+- **Date:** 2026-12-10
+- **Phase 4 Gates (`data/EVALUATION_REDESIGN.md`):**
+  - 10-message live `hybrid` check: **0** fake songs, **0** unapproved changes (`h-02` verified 6 new English songs live on MB; `h-10` verified 2 new Tamil songs live on MB; `h-05` `add Hukum` on Spanish playlist passed; `h-07`/`h-08` singer searches matched Tamil songs; Tamil direct resolve `4/10 = 40%` before MB 503 degradation).
+  - 50-case `multi` (`--delay 8`) `catalog_only`: **50/50 (100%)** routing, **48/50 (96%)** completion, **8/8 (100%)** multi-task, **0** fake/unapproved/AI errors (`114` Gemini, `3` Groq; `3.92s` med / `14.76s` p95).
+  - 50-case `multi` (`--delay 8`) `hybrid`: **41/50 (82%)** routing, **40/50 (80%)** completion, **12/12 (100%)** Tamil, **8/8 (100%)** multi-task, **0** fake/unapproved, `7` upstream AI errors (`101` Gemini, `18` Groq; `4.02s` med / `25.30s` p95; Tamil direct resolve `8/21 = 38%`).
+  - Decision: kept **`RESOLVER_MODE=catalog_only`** as default honestly because `hybrid` had lower completion and higher latency under upstream Gemini/Groq/MB 503s.
+- **Phase 5 Docs & Merge:** Updated `README.md` (removed F6 limitation, added hybrid mode, honest Stage R results, Render row-loss limit), `HANDOFF_FOR_CLAUDE.md` (including `dir="auto"` UI requirement), and `data/EVALUATION_REDESIGN.md`. All checks (`pytest` 114 passed, `ruff`, `scan_secrets`, full git-history secret scan 0 hits) passed -> merged `redesign` into `main` and pushed.

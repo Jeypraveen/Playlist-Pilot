@@ -44,7 +44,7 @@ The user built **Playlist Pilot** (**Mood**) as a portfolio project demonstratin
 - **F3 (Cross-playlist draft overwrite):** **FIXED** (`a00b740`) — Pending drafts are protected across `chat()`, `_command()`, and `feedback()` (`409 pending_draft_exists`).
 - **F4 (Hardcoded frontend API URL):** **FIXED** (`a00b740`) — Extracted to `frontend/config.js` (`DEPLOYED_API_URL: ""`).
 - **F5 (Missing story songs "The Nights" & "Hukum"):** **FIXED** (`5e162b2`) — Verified with sources and added as `#101 The Nights` (Avicii) and `#102 Hukum` (Anirudh Ravichander), `verified=1`.
-- **F6 (Tamil composer vs singer in `artist`):** **DECIDED (Option b)** — Keep composer in `artist`; documented in `README.md`.
+- **F6 (Tamil composer vs singer in `artist`):** **REVERSED & FIXED in Stage R Phase 2 (`d48ec7c`)** — Added dedicated `singers`, `composer`, `film`, `year`, `era`, `title_latin`, `artist_latin`, `source`, `estimated` columns (`MIGRATIONS[3]`); playback singer and film search/blocking now work across all Tamil film songs while keeping `artist` as display string.
 - **F7 (Unverified catalog):** **MOSTLY DONE** — **101 of 102 songs** verified via web sources (`Wikipedia`/`MusicBrainz`) and marked `verified=1`; `#98 The Life of Ram` remains `verified=0` (Tamil *96* original duration not yet confirmed).
 - **F8 (Formatting):** **FIXED** (`1b1cfe1`) — `ruff format .` applied and enforced in CI.
 
@@ -67,6 +67,13 @@ The user built **Playlist Pilot** (**Mood**) as a portfolio project demonstratin
 - `63c8112`: Tighten `detect_language()` (French/German/Devanagari -> `"en"`, remove bare `[áéíóú]`) and gate `reply_lang` in `services.py` so unsupported languages always reply in English.
 - `5d5e196`: Reject self-cancelling `propose_changes` calls (same `song_id` added and removed in one call) with a retry hint.
 
+### Stage R Redesign (Completed & Merged)
+- **Phase 0 (`1060b94`):** Added `RESOLVER_MODE=catalog_only|hybrid` (default `catalog_only`) and baseline record.
+- **Phase 1 (`ba39e13`):** Dead-code audit (`data/CLEANUP_REPORT.md`); removed 5 clearly dead lines across 3 files, 0 behavior change.
+- **Phase 2 (`d48ec7c`):** `MIGRATIONS[3]` (`singers`, `composer`, `film`, `year`, `era`, `title_latin`, `artist_latin`, `source`, `estimated`, 7 catalog languages), single language registry + stdlib transliteration (`backend/languages.py`), enriched all 102 seed rows, compact base64 `float32` `embeddings.sql`, deterministic fix for cross-language explicit title lookups (`ho2-04`/`en-14`), dynamic counts in all tests.
+- **Phase 3 (`d91aec4`):** `MIGRATIONS[4]` (`song_index` + `musicbrainz_cache`), rate-limited MusicBrainz client & `CandidateResolver` (`backend/resolver.py`), `propose_candidates` hybrid flow (mocked in tests/CI), offline resumable `scripts/grow_catalog.py`.
+- **Phase 4 (`data/EVALUATION_REDESIGN.md`):** 10-msg live hybrid check + 50-case `catalog_only` (`48/50`, `0` fake/unapproved) & `hybrid` (`40/50`, `12/12` Tamil, `0` fake/unapproved); kept `RESOLVER_MODE=catalog_only` as default honestly.
+
 ---
 
 ## 5. What Antigravity Completed (Phase A Summary)
@@ -78,7 +85,7 @@ The user built **Playlist Pilot** (**Mood**) as a portfolio project demonstratin
 ---
 
 ## 6. Real Test & Evaluation Results
-- **Automated Tests:** `pytest -q` -> **106 passed** (mock LLM, no network calls).
+- **Automated Tests:** `pytest -q` -> **114 passed** (mock LLM & mock MusicBrainz, no network calls).
 - **Lint / Format / Secrets:** `ruff check .` passed, `ruff format --check .` passed, `scripts/scan_secrets.py` clean, full `git log --all -p` secret scan clean (0 hits).
 - **Live API Verification (`API_VERIFICATION.md`):** `gemini_chat` (`1.44s`), `gemini_embeddings` (`0.88s`), `groq_chat` (`0.93s`) PASS; paced 3x en/es/ta/Tanglish live server suite `12/12 PASS`; forced Groq fallback PASS.
 - **Evaluations (`gemini-3.5-flash-lite` + `openai/gpt-oss-120b` + `gemini-embedding-2:768`, `--delay 8`):**
@@ -100,10 +107,12 @@ The user built **Playlist Pilot** (**Mood**) as a portfolio project demonstratin
 ---
 
 ## 8. Known Issues, Decisions & Limitations
-1. **Known issue — `ho2-04` cross-language explicit title lookup in Curator:** When adding non-Spanish songs (`Blinding Lights`, `Hukum`) to an open Spanish playlist, `curator` occasionally passes `languages=['spanish']` to `search_catalog`, causing `not in catalog`. Worth reviewing in `backend/agents.py` / `backend/search.py` (ignoring `languages` when `title` is explicitly set).
-2. **`#98 The Life of Ram`:** Remains `verified=0` until the original Tamil *96* track duration is confirmed.
-3. **API Key Rotation Reminder:** Local `.env` still has a `2026-12-04` timestamp (the user had pasted keys in chat during initial setup). Remind the user to generate fresh Gemini & Groq keys before setting them in Render.
-4. **Decisions locked in:** `F2(b)` (one playlist per message), `F6(b)` (Tamil composer in `artist`), `verified=1` scope (factual fields only; `bass`/`tempo`/`mood` are subjective labels).
+1. **Resolved in Stage R Phase 2 (`d48ec7c`):** Cross-language explicit title lookup (`ho2-04` / `en-14`) is now deterministically fixed in Python for both `curator` and `solo`, and verified live (`h-05` `"add Hukum"` on a Spanish playlist).
+2. **Groq `BadRequestError` on large `hybrid` JSON prompts:** During Gemini `503` bursts in `hybrid` mode, Groq fallback (`openai/gpt-oss-120b` with `response_format={"type": "json_object"}`) occasionally returns `400 BadRequestError` on large 15–20 candidate prompts. Worth investigating in Phase B if switching default to `hybrid`.
+3. **`#98 The Life of Ram`:** Remains `verified=0` until the original Tamil *96* track duration is confirmed.
+4. **API Key Rotation Reminder:** Local `.env` still has a `2026-12-04` timestamp (the user had pasted keys in chat during initial setup). Remind the user to generate fresh Gemini & Groq keys before setting them in Render.
+5. **Render Restart Behavior for Hybrid Rows:** Newly verified `source='musicbrainz'` rows inserted at runtime are lost on Render free-tier sleep/restart (only `data/seed.sql` + `data/embeddings.sql` reseed on boot).
+6. **Decisions locked in:** `F2(b)` (one playlist per message), `RESOLVER_MODE=catalog_only` as default, `verified=1` scope (factual fields only; `bass`/`tempo`/`mood` are subjective labels).
 
 ---
 
@@ -123,7 +132,7 @@ Checks: `pytest -q`, `ruff check .`, `ruff format --check .`, `python scripts/sc
 
 ## 10. Pending Work — Claude Opus Tasks (Phase B)
 1. **Deep Code Review:** Audit backend edge cases (including `ho2-04` Curator language filtering on explicit `title` lookups, `TRUSTED_PROXY_HOPS` handling, and error paths). *Done when:* any real bugs found are fixed with regression tests and CI is green.
-2. **Neat, Simple Frontend UI (`frontend/`):** Build a clean, accessible UI supporting: chat thread, saved playlists list/switching, clear preview diff (added/removed/renamed/confirmation banner), approve/discard buttons, undo button, version/chat history, loading & Render cold-start wake-up states, and **strict text escaping** (never `innerHTML` with untrusted/model text). *Done when:* all flows work cleanly with zero console errors and XSS-safe rendering.
+2. **Neat, Simple Frontend UI (`frontend/`):** Build a clean, accessible UI supporting: chat thread, saved playlists list/switching, clear preview diff (added/removed/renamed/confirmation banner), approve/discard buttons, undo button, version/chat history, loading & Render cold-start wake-up states, **`dir="auto"` on all user/song text** (supporting RTL Arabic alongside Tamil/Hindi/Malayalam/Latin scripts), displaying optional `singers`/`composer`/`film`/`year` metadata cleanly, and **strict text escaping** (never `innerHTML` with untrusted/model text). *Done when:* all flows work cleanly with zero console errors and XSS-safe rendering.
 3. **Browser Testing (Desktop & Phone Width):** Test create, multi-turn refine, preview diff, approve, discard, destructive confirmation, undo, manual edits, and error states at both desktop (e.g., 1280px) and phone (e.g., 375px) viewports. *Done when:* all flows pass with no layout overflow or broken interactions.
 4. **Deployment (Render + GitHub Pages):** Deploy backend via `render.yaml` Blueprint (with fresh rotated keys, `ALLOWED_ORIGINS`, `TRUSTED_PROXY_HOPS`), set `DEPLOYED_API_URL` in `frontend/config.js`, add GitHub Pages deployment workflow for `frontend/`, and verify end-to-end live chat in production. *Done when:* live public frontend talks cleanly to live Render backend.
 5. **README Polish, Case Study & Demo Script:** Polish `README.md` with live links/screenshots, write a concise portfolio case study (architecture, safety guarantees, honest multi-vs-single eval trade-offs), and write a 2–3 minute interview demo script. *Done when:* all docs are accurate, honest, and secret-free.
