@@ -5,7 +5,7 @@ import json
 import sqlite3
 from typing import Any
 
-from .db import transaction
+from .db import sync_song_index, transaction
 from .languages import era_for_year, has_non_ascii_letters, to_latin
 
 SONG_COLUMNS = (
@@ -157,10 +157,13 @@ class Repository:
     def insert_song(self, data: dict) -> int:
         row = _normalise_song_data(data)
         marks = ",".join("?" * len(SONG_FIELDS))
-        return self.conn.execute(
+        song_id = self.conn.execute(
             f"INSERT INTO songs ({','.join(SONG_FIELDS)}) VALUES ({marks})",
             tuple(row[f] for f in SONG_FIELDS),
         ).lastrowid
+        if self._has_table("song_index"):
+            self._index_song(song_id, row)
+        return song_id
 
     def update_song(self, song_id: int, data: dict) -> bool:
         row = _normalise_song_data(data)
@@ -169,7 +172,68 @@ class Repository:
             f"UPDATE songs SET {assignments} WHERE id = ?",
             (*(row[f] for f in SONG_FIELDS), song_id),
         )
+        if cur.rowcount > 0 and self._has_table("song_index"):
+            self.conn.execute("DELETE FROM song_index WHERE song_id = ?", (song_id,))
+            self._index_song(song_id, row)
         return cur.rowcount > 0
+
+    def _has_table(self, name: str) -> bool:
+        return bool(self._one("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)))
+
+    def _index_song(self, song_id: int, row: dict) -> None:
+        titles = [t for t in dict.fromkeys([row["title"], row["title_latin"]]) if t]
+        people = [
+            p
+            for p in dict.fromkeys(
+                [row["artist"], row["artist_latin"], row["singers"], row["composer"]]
+            )
+            if p
+        ]
+        for t in titles:
+            for p in people:
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO song_index "
+                    "(song_id, title, artist_or_singers, language, source) VALUES (?,?,?,?,?)",
+                    (song_id, t, p, row["language"], row["source"]),
+                )
+
+    def song_index_rows(self, languages: list[str] | None = None) -> list[dict]:
+        if not self._has_table("song_index"):
+            return []
+        if not languages:
+            return self._all(
+                "SELECT song_id, title, artist_or_singers, language, source FROM song_index"
+            )
+        marks = ",".join("?" * len(languages))
+        return self._all(
+            f"SELECT song_id, title, artist_or_singers, language, source FROM song_index "
+            f"WHERE language IN ({marks})",
+            tuple(languages),
+        )
+
+    def rebuild_song_index(self) -> None:
+        if self._has_table("song_index"):
+            with self.transaction():
+                sync_song_index(self.conn)
+
+    def cached_mb_lookup(self, key: str) -> dict | None:
+        if not self._has_table("musicbrainz_cache"):
+            return None
+        row = self._one("SELECT payload_json FROM musicbrainz_cache WHERE cache_key = ?", (key,))
+        return json.loads(row["payload_json"]) if row else None
+
+    def cache_mb_lookup(self, key: str, payload: dict) -> None:
+        if not self._has_table("musicbrainz_cache"):
+            return
+        with self.transaction():
+            self.conn.execute(
+                "INSERT OR REPLACE INTO musicbrainz_cache (cache_key, payload_json) VALUES (?, ?)",
+                (key, json.dumps(payload, ensure_ascii=False)),
+            )
+            self.conn.execute(
+                "DELETE FROM musicbrainz_cache WHERE rowid NOT IN "
+                "(SELECT rowid FROM musicbrainz_cache ORDER BY rowid DESC LIMIT 5000)"
+            )
 
     def delete_song(self, song_id: int) -> bool:
         return self.conn.execute("DELETE FROM songs WHERE id = ?", (song_id,)).rowcount > 0

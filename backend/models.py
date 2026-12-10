@@ -141,6 +141,30 @@ class SimilarArgs(Strict):
     limit: int = Field(5, ge=1, le=15)
 
 
+class CandidateSong(Strict):
+    title: str = Field(min_length=1, max_length=200)
+    artist: str = Field("", max_length=200)
+    singers: str | None = Field(None, max_length=300)
+    composer: str | None = Field(None, max_length=200)
+    film: str | None = Field(None, max_length=200)
+    language: Language | None = None
+    mood: str = Field("chill", max_length=100)
+    tempo: Tempo = "medium"
+    bass: Bass = "medium"
+    vocals: Vocals = "male"
+    description: str = Field("", max_length=300)
+    requested_by_user: bool = False
+
+
+class ProposeCandidatesArgs(Strict):
+    candidates: list[CandidateSong] = Field(min_length=1, max_length=25)
+    query: str | None = Field(None, max_length=300)
+    languages: list[Language] = Field(default_factory=list)
+    mood: str | None = Field(None, max_length=30)
+    tempo: Tempo | None = None
+    bass: Bass | None = None
+
+
 OPERATIONS = TypeAdapter(list[Operation])
 
 

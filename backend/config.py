@@ -15,6 +15,9 @@ class Settings(BaseSettings):
 
     bot_name: str = "Mood"
     resolver_mode: Literal["catalog_only", "hybrid"] = "catalog_only"
+    musicbrainz_max_lookups: int = 8
+    musicbrainz_timeout_seconds: float = 6.0
+    musicbrainz_user_agent: str = "PlaylistPilot/0.2 (https://github.com/Jeypraveen/Playlist-Pilot)"
     database_path: str = str(ROOT / "data" / "playlist_pilot.db")
     allowed_origins: str = "http://localhost:5500,http://127.0.0.1:5500"
 

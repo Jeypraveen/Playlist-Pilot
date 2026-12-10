@@ -8,11 +8,12 @@ from pathlib import Path
 
 from .config import ROOT
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MIGRATIONS: dict[int, Path] = {
     1: Path(__file__).with_name("schema.sql"),
     2: Path(__file__).with_name("migration_2.sql"),
     3: Path(__file__).with_name("migration_3.sql"),
+    4: Path(__file__).with_name("migration_4.sql"),
 }
 SEED_FILE = ROOT / "data" / "seed.sql"
 EMBEDDINGS_FILE = ROOT / "data" / "embeddings.sql"
@@ -60,11 +61,37 @@ def migrate(conn: sqlite3.Connection) -> None:
             raise RuntimeError(f"Foreign key violation after migration {version}")
 
 
+def sync_song_index(conn: sqlite3.Connection) -> None:
+    """Populate song_index entries (title + artist/singers/composer/latin) for all songs."""
+    rows = conn.execute(
+        "SELECT id, title, title_latin, artist, artist_latin, singers, composer, language, source "
+        "FROM songs"
+    ).fetchall()
+    entries: list[tuple[int, str, str, str, str]] = []
+    for r in rows:
+        titles = [t for t in dict.fromkeys([r["title"], r["title_latin"]]) if t]
+        people = [
+            p
+            for p in dict.fromkeys([r["artist"], r["artist_latin"], r["singers"], r["composer"]])
+            if p
+        ]
+        for t in titles:
+            for p in people:
+                entries.append((r["id"], t, p, r["language"], r["source"] or "seed"))
+    conn.executemany(
+        "INSERT OR IGNORE INTO song_index (song_id, title, artist_or_singers, language, source) "
+        "VALUES (?,?,?,?,?)",
+        entries,
+    )
+
+
 def seed(conn: sqlite3.Connection) -> None:
-    """Safe to rerun: seed.sql uses INSERT OR IGNORE."""
+    """Safe to rerun: seed.sql uses idempotent upserts."""
     for path in (SEED_FILE, EMBEDDINGS_FILE):
         if path.exists():
             conn.executescript(f"BEGIN;\n{path.read_text(encoding='utf-8')}\nCOMMIT;")
+    with transaction(conn):
+        sync_song_index(conn)
 
 
 def initialise(path: str) -> None:

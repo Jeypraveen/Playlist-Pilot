@@ -28,13 +28,15 @@ class PlaylistService:
         settings: Settings,
         sid: int,
         llm: LLM | None = None,
+        mb_client=None,
     ):
-        self.repo, self.searcher, self.settings, self.sid, self.llm = (
+        self.repo, self.searcher, self.settings, self.sid, self.llm, self.mb_client = (
             repo,
             searcher,
             settings,
             sid,
             llm,
+            mb_client,
         )
         self._songs: dict[int, dict] | None = None
 
@@ -350,6 +352,7 @@ class PlaylistService:
             pending_question=pending
             and {"earlier_message": pending["original_message"], "you_asked": pending["question"]},
             can_undo=bool(playlist_id and self.playlist_view(playlist_id)["can_undo"]),
+            mb_client=self.mb_client,
         )
         if pending:
             # The original request still counts when deciding what the user named.
@@ -361,6 +364,7 @@ class PlaylistService:
             run.record("system", "stop", str(exc) or "daily AI limit reached")
             self.repo.add_log(self.sid, run.log)
             return self._reply(message, messages.say(language, key), "error", run.log)
+        self._songs = run.ops.songs
         self.repo.clear_pending_question(self.sid)
         self.repo.add_log(self.sid, run.log)
         # Reply in Spanish/Tamil only when the message has clear signals for that language.
@@ -380,6 +384,8 @@ class PlaylistService:
             result = self._reply(message, " ".join([text, *extra]), kind, run.log)
             result["operations"] = run.op_names
             result["steps"] = run.steps
+            if run.resolution is not None:
+                result["resolution"] = run.resolution
             return result
 
         if run.outcome == "question":

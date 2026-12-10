@@ -246,3 +246,13 @@ See `HANDOFF_FOR_CLAUDE.md` for all Phase B tasks.
   - Updated search (`backend/search.py`, `backend/repository.py`, `backend/operations.py`) and API responses/models (`backend/models.py`, `backend/services.py`) to match and expose `singers`, `composer`, `film`, `year`, `era`, `title_latin`, `artist_latin`, `source`, `estimated`.
   - Deterministically fixed cross-language explicit title/artist lookups (`ho2-04` / `en-14`) in `backend/agents.py:search_catalog()` for both `curator` and `solo`, and removed all hardcoded `102 / 101 / 41 / 35 / 26` song counts from code and tests.
 - **Checks:** `pytest -q` (`110 passed`), `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py` all green.
+
+### Phase 3 — Hybrid Mode (`LLM proposes -> DB/MusicBrainz resolves`), `song_index` & `grow_catalog.py` (Completed)
+- **Date:** 2026-12-10
+- **Changes:**
+  - Added `MIGRATIONS[4]` (`backend/migration_4.sql`, `SCHEMA_VERSION = 4` in `backend/db.py`): `song_index` table (synced automatically with `title`, `title_latin`, `artist`, `artist_latin`, `singers`, `composer`) and `musicbrainz_cache` table.
+  - Added `backend/resolver.py`: rate-limited (`<= 1 req/s`), SQLite-cached `MusicBrainzClient` (proper `User-Agent`, timeout, Tamil/Indian composer-vs-singer Lucene query, strict title+artist+duration+language matching, karaoke/live rejection) and `CandidateResolver` (Step 1 local DB/`song_index` -> Step 2 MusicBrainz with `musicbrainz_max_lookups=8` cap & 45s deadline + `source='musicbrainz'`, `estimated=1` insertion -> Step 3 closest same-language catalog substitution or user-named drop without fake substitution -> Step 4 user-facing substitution/drop notes in reply).
+  - Wired `propose_candidates` into `backend/agents.py` (enabled only when `RESOLVER_MODE=hybrid`; `catalog_only` stays default and unchanged), `backend/services.py` (refreshing `self._songs` after MB inserts and exposing additive `resolution` stats), `backend/main.py`, `backend/api.py`, and `scripts/evaluate.py` (`--resolver-mode`). MusicBrainz network calls are disabled when `use_real_ai=False` (tests/CI use mocks only).
+  - Created offline resumable `scripts/grow_catalog.py` (writes `data/growth_candidates/<lang>.jsonl`, `data/GROWTH_REPORT.md`, `data/GROW_CANDIDATES.md`; never writes to `data/seed.sql`; not run during Stage R).
+  - Added mock-only Phase 3 unit tests in `tests/test_hybrid.py` (`114 passed`).
+- **Checks:** `pytest -q`, `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py` all green.

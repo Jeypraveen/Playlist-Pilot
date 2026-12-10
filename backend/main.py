@@ -53,6 +53,7 @@ def create_app(
     llm: LLM | None = None,
     embedder: Embedder | None = None,
     use_real_ai: bool = True,
+    mb_client=None,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -68,6 +69,8 @@ def create_app(
     app = FastAPI(title="Playlist Pilot", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.llm = llm
+    app.state.use_real_ai = use_real_ai
+    app.state.mb_client = mb_client
     app.state.providers = build_providers(settings) if use_real_ai and not llm else []
     app.state.embedder = embedder or (build_embedder(settings) if use_real_ai else None)
 

@@ -12,6 +12,7 @@ from . import models as m
 from .db import connect
 from .llm import FallbackLLM, LimitError
 from .repository import Repository
+from .resolver import MusicBrainzClient
 from .search import Searcher, sync_embeddings
 from .security import check_admin, check_request_limits, client_key, limit, today
 from .services import AppError, PlaylistService, not_found
@@ -61,7 +62,14 @@ def get_service(
     if llm is None and state.providers:
         llm = FallbackLLM(state.providers, state.settings.llm_retries, budget)
     searcher = Searcher(repo, state.embedder, budget)
-    return PlaylistService(repo, searcher, state.settings, sid, llm)
+    mb_client = state.mb_client
+    if mb_client is None and state.use_real_ai and state.settings.resolver_mode == "hybrid":
+        mb_client = MusicBrainzClient(
+            repo,
+            user_agent=state.settings.musicbrainz_user_agent,
+            timeout_seconds=state.settings.musicbrainz_timeout_seconds,
+        )
+    return PlaylistService(repo, searcher, state.settings, sid, llm, mb_client=mb_client)
 
 
 Service = Annotated[PlaylistService, Depends(get_service)]

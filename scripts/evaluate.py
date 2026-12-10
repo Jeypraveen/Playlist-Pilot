@@ -19,6 +19,7 @@ from backend.config import get_settings
 from backend.llm import FallbackLLM, build_embedder, build_providers
 from backend.operations import empty_state
 from backend.repository import Repository
+from backend.resolver import MusicBrainzClient
 from backend.search import Searcher, sync_embeddings
 from backend.services import PlaylistService
 
@@ -144,7 +145,18 @@ def run_case(case: dict, llm, embedder, settings, template: str, mode: str) -> d
         try:
             repo = Repository(conn)
             sid = repo.create_session("eval")
-            service = PlaylistService(repo, Searcher(repo, embedder), settings, sid, llm)
+            mb_client = (
+                MusicBrainzClient(
+                    repo,
+                    user_agent=settings.musicbrainz_user_agent,
+                    timeout_seconds=settings.musicbrainz_timeout_seconds,
+                )
+                if settings.resolver_mode == "hybrid"
+                else None
+            )
+            service = PlaylistService(
+                repo, Searcher(repo, embedder), settings, sid, llm, mb_client=mb_client
+            )
             playlist_id = build_playlist(service, case["setup"])
             before = snapshot(service)
             started = time.perf_counter()
@@ -172,6 +184,7 @@ def run_case(case: dict, llm, embedder, settings, template: str, mode: str) -> d
                 "reply": result["reply"],
                 "operations": result["operations"],
                 "draft_songs": draft_songs,
+                "resolution": result.get("resolution"),
                 "routed": "route" not in failed,
                 "completed": not failed,
                 "failed": failed,
@@ -216,12 +229,15 @@ def summarise(rows: list[dict]) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["multi", "single", "both"], default="both")
+    parser.add_argument("--resolver-mode", choices=["catalog_only", "hybrid"], default=None)
     parser.add_argument("--delay", type=float, default=6.0, help="pause between cases (seconds)")
     parser.add_argument("--limit", type=int, help="only the first N cases")
     parser.add_argument("--cases", default=str(CASES), help="path to JSON case file")
     parser.add_argument("--out", default=str(_common.ROOT / "eval_results"))
     args = parser.parse_args()
     settings = get_settings()
+    if args.resolver_mode:
+        settings = settings.model_copy(update={"resolver_mode": args.resolver_mode})
     providers = build_providers(settings)
     if not providers:
         sys.exit("No API keys found. Put GEMINI_API_KEY and/or GROQ_API_KEY in .env.")
