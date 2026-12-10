@@ -126,25 +126,29 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
 
 ---
 
-## Stage A6 — Catalog & Text Verification (Part 1 Complete — Awaiting User Batch Approval)
+## Stage A6 — Catalog & Text Verification (Completed — #86 & #98 Held at `verified=0`)
 
 - **Date:** 2026-12-10
-- **Completed (no `data/seed.sql` edits yet, zero songs marked `verified=1` yet):**
-  - Web-verified all **100 existing songs** in `data/seed.sql` (title, artist/composer, language, approximate duration, vocals) with source links and recorded every result in `data/VERIFICATION_REPORT.md`:
-    - **79 `MATCH`**, **20 `MISMATCH`**, **1 `UNSURE`** (`#98 The Life of Ram` — composer & male vocals confirmed, Tamil *96* original duration needs check; search returned Telugu *Jaanu* 6:04). All 100 songs are real; all 24 Tamil film songs list the right composer in `artist` (F6 option b).
-    - English (1–40): 39 `MATCH`, 1 `MISMATCH` (`#23 SICKO MODE` vocals `male` -> `group`).
-    - Spanish (41–75): 29 `MATCH`, 6 `MISMATCH` (3 bilingual songs `#50 Danza Kuduro`, `#53 Tusa`, `#57 Taki Taki`; 1 accent typo `#62 En el Muelle de San Blás` -> `Blas`; 2 duration mismatches `#72`, `#75`).
-    - Tamil (76–100): 11 `MATCH`, 13 `MISMATCH`, 1 `UNSURE` (5 duration mismatches `#81, #89, #92, #97, #100`; 7 vocals mismatches `#80, #83, #86, #87, #90, #91, #95`; 2 spelling fixes `#96, #100`).
-  - Web-verified both requested new songs (F5) with sources and proposed full metadata in `data/VERIFICATION_REPORT.md` (not inserted yet):
-    - `#101` **The Nights** — Avicii (`english`, `176s`, `fast`, `high`, `male`, `happy,energetic`).
-    - `#102` **Hukum - Thalaivar Alappara** (or **Hukum**) — Anirudh Ravichander (`tamil`, `207s`, `fast`, `high`, `male`, `energetic,party`).
-  - Listed every Spanish and Tamil string in `backend/messages.py`, `backend/operations.py`, and `data/eval_cases.json` in `data/VERIFICATION_REPORT.md`, flagging all 34 AI-written `TEXT["es"]`/`TEXT["ta"]` templates, `es-06` (`"más bajo"`), and `ta-01`..`ta-12` for native-speaker review.
-- **Checks run:** `python scripts/scan_secrets.py` -> **No secrets found.**
-- **Waiting for user approval:** Which batches to fix, add (`#101`, `#102`), keep/remove (bilingual `#50, #53, #57`), keep unverified (`#98`), and mark `verified=1`. After approval, apply edits to `data/seed.sql` + `data/TO_VERIFY.md`, update count-dependent tests if needed, and rebuild `data/embeddings.sql`.
+- **Part 1 (`d9e5da6`):** Web-verified all 100 existing songs + `"The Nights"` + `"Hukum"` and audited every Spanish/Tamil string in `backend/messages.py`, `backend/operations.py`, and `data/eval_cases.json`; saved full report with sources in `data/VERIFICATION_REPORT.md`.
+- **Part 2 (one local commit per batch):**
+  1. `c76376f` — **Batch A:** Marked all **79 `MATCH` songs** `verified=1` in `data/seed.sql`.
+  2. `3a611ab` — **Batch B:** Applied **16 metadata fixes** (`#23, #62, #72, #75 [434s], #80, #81, #83, #87, #89, #90, #91, #92, #95, #96, #97, #100`) and marked them `verified=1`. Held **`#86 Kadhal Rojave`** at `verified=0` pending user decision after second-source (MusicBrainz) check: S. P. Balasubrahmanyam sings lead vocals while Sujatha Mohan provides backing humming.
+  3. `320107f` — **Batch C:** Kept bilingual Spanish songs `#50 Danza Kuduro`, `#53 Tusa`, `#57 Taki Taki` as `spanish` and marked them `verified=1`.
+  4. **Batch D:** `#98 The Life of Ram` remains `verified=0`.
+  5. `5e162b2` — **Batch E:** Inserted `#101 The Nights` (Avicii, `english`, `176s`, `happy,energetic`, `fast`, `high`, `male`, `verified=1`) and `#102 Hukum` (Anirudh Ravichander, `tamil`, `207s`, `energetic,party`, `fast`, `high`, `male`, `verified=1`), and updated 102-song count assertions in `tests/test_chat.py` and `tests/test_safety.py`.
+  6. `5d2f5f1` — **Text fixes:** Updated `es-06` in `data/eval_cases.json` to `"más graves, por favor"`, and added the missing `"உங்கள் பட்டியல்கள் பாதுகாப்பாக உள்ளன;"` ("your playlists are safe") sentence to Tamil `ai_down` in `backend/messages.py`.
+  7. `f0e2574` — **Docs:** Documented in `README.md` and `data/TO_VERIFY.md` that `verified=1` covers only title, artist (composer for Tamil film songs), language, approximate duration, and vocals; `bass`, `tempo`, and `mood` are subjective AI-assisted labels.
+  8. `dd31b37` — **Embeddings:** Reset local DB and ran `scripts/build_embeddings.py` (paced, zero `429`s): `embedded 12 song(s)`, `wrote embeddings.sql (102 rows)`.
+- **Catalog Counts:** **102 songs total** (`41` English, `35` Spanish, `26` Tamil): **`100` `verified=1`**, **`2` `verified=0`** (`#86 Kadhal Rojave`, `#98 The Life of Ram`).
+- **Checks run:**
+  - `.\.venv\Scripts\pytest.exe -q`: **103 passed in 19.92s**
+  - `.\.venv\Scripts\ruff.exe check .`: **All checks passed!**
+  - `.\.venv\Scripts\ruff.exe format --check .`: **36 files already formatted**
+  - `.\.venv\Scripts\python.exe scripts/scan_secrets.py`: **No secrets found.**
 
 ---
 
 ## Next Stage (Paused — Awaiting User Instructions)
-- **A6 (Part 2):** Apply approved catalog fixes/additions, mark approved batches `verified=1`, update tests if counts change, and rebuild `data/embeddings.sql`.
+- **Optional (#86):** Apply user's decision on `#86 Kadhal Rojave` (`male` vs `duet` and `verified=1`).
 - **A7:** Check provider quotas, then run `python scripts/evaluate.py --mode both --delay 8`.
 - **A8:** Update `README.md`, add GitHub Actions CI, run secret scan, and push to private GitHub repo only after user approval.
