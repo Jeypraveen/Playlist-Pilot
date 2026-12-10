@@ -721,10 +721,28 @@ HANDLERS = {
 
 def apply_operations(state: dict, ops: list[m.Operation], ctx: OperationContext) -> dict:
     """All or nothing: returns a new state, or raises OperationError."""
+    added_ids = {c.song_id for op in ops if op.op == "add_songs" for c in op.songs}
+    removed_ids = {sid for op in ops if op.op == "remove_songs" for sid in op.song_ids}
+    overlap = added_ids & removed_ids
+    if overlap:
+        raise OperationError(
+            f"contradictory ops: song_id(s) {sorted(overlap)} were both added and removed in one "
+            "propose_changes call; retry without cancelling out the songs you added"
+        )
     new = copy.deepcopy(state)
     ctx.notes.clear()
     for op in ops:
+        before_ids = {i["song_id"] for i in new["items"]}
         HANDLERS[op.op](new, op, ctx)
+        if op.op == "remove_songs" and added_ids:
+            after_ids = {i["song_id"] for i in new["items"]}
+            cancelled = (before_ids - after_ids) & added_ids
+            if cancelled:
+                raise OperationError(
+                    f"contradictory ops: song_id(s) {sorted(cancelled)} were both added and "
+                    "removed in one propose_changes call; retry without cancelling out the songs "
+                    "you added"
+                )
         if len(new["items"]) > ctx.max_size:
             del new["items"][ctx.max_size :]
             ctx.notes.append(f"Playlists are limited to {ctx.max_size} songs.")

@@ -800,3 +800,41 @@ def test_unsupported_language_prompts_forbid_refusal_and_allow_best_effort(clien
     res = client.chat("मुझे बारिश वाले रोमांटिक गाने चाहिए")
     assert res["type"] == "question"
     assert "English, Spanish, or Tamil" in res["reply"]
+
+
+def test_propose_changes_rejects_self_cancelling_add_and_remove(client):
+    pid = client.make_playlist(4, "spanish", message="lista en español")["id"]
+    # Step 1: curator finds Blinding Lights (#1) and Hukum (#102).
+    # Step 2: editor mistakenly adds #1 & #102 then removes them in the same call -> rejected.
+    # Step 3: editor retries cleanly with only add_songs -> succeeds.
+    client.llm.script(
+        delegate("curator"),
+        calls(
+            call("search_catalog", title="Blinding Lights"),
+            call("search_catalog", title="Hukum"),
+        ),
+        propose(
+            {
+                "op": "add_songs",
+                "songs": [
+                    {"song_id": 1, "reason": "requested", "requested_by_user": True},
+                    {"song_id": 102, "reason": "requested", "requested_by_user": True},
+                ],
+            },
+            {"op": "remove_songs", "song_ids": [1, 102]},
+        ),
+        propose(
+            {
+                "op": "add_songs",
+                "songs": [
+                    {"song_id": 1, "reason": "requested", "requested_by_user": True},
+                    {"song_id": 102, "reason": "requested", "requested_by_user": True},
+                ],
+            }
+        ),
+    )
+    res = client.chat("add Blinding Lights and Hukum", pid)
+    assert res["type"] == "edit"
+    titles = {i["title"] for i in res["draft"]["items"]}
+    assert {"Blinding Lights", "Hukum"} <= titles
+    assert any("contradictory ops" in e["result"] for e in res["log"])
