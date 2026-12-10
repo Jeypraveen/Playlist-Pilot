@@ -175,8 +175,8 @@ def test_catalog_shape(repo):
         lang: sum(s["language"] == lang for s in songs) for lang in ("english", "spanish", "tamil")
     }
     assert counts == {"english": 41, "spanish": 35, "tamil": 26}
-    assert sum(s["verified"] for s in songs) == 100
-    assert {s["id"] for s in songs if not s["verified"]} == {86, 98}
+    assert sum(s["verified"] for s in songs) == 101
+    assert {s["id"] for s in songs if not s["verified"]} == {98}
 
 
 def test_transaction_rolls_back(repo):

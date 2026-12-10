@@ -1,6 +1,6 @@
 # Songs to verify
 
-**Current status (102 songs):** **100 songs** are `verified=1` and **2 songs** remain `verified=0` (`#86 Kadhal Rojave` and `#98 The Life of Ram`). See `data/VERIFICATION_REPORT.md` for per-song verification sources and notes.
+**Current status (102 songs):** **101 songs** are `verified=1` and **1 song** remains `verified=0` (`#98 The Life of Ram`). See `data/VERIFICATION_REPORT.md` for per-song verification sources and notes.
 
 **What `verified=1` covers:** `verified=1` covers **only** title, artist (composer for Tamil film songs), language, approximate duration, and vocals. **`bass`, `tempo`, and `mood` (and description) are subjective AI-assisted labels**, not audio measurements.
 

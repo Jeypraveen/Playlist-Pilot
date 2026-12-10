@@ -105,8 +105,8 @@ information. The browser stores only a random session token.
   ([Render docs](https://render.com/docs/free)). The catalog is reseeded on startup; playlists,
   profiles, usage counters and admin edits are lost. The daily AI cap therefore resets too, so
   also set limits in your provider accounts.
-- **Catalog verification scope:** 100 of 102 songs are marked `verified=1` (2 remain `verified=0`:
-  `#86 Kadhal Rojave` and `#98 The Life of Ram`). `verified=1` covers **only** title, artist
+- **Catalog verification scope:** 101 of 102 songs are marked `verified=1` (1 remains `verified=0`:
+  `#98 The Life of Ram`). `verified=1` covers **only** title, artist
   (composer for Tamil film songs), language, approximate duration and vocals; `bass`, `tempo` and
   `mood` are subjective AI-assisted labels, not audio measurements. See `data/TO_VERIFY.md` and
   `data/VERIFICATION_REPORT.md`.
