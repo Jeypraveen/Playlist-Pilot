@@ -169,6 +169,17 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
     - 4 failures in `single`: `en-14`, `en-20`, `ta-09`, `ta-10`.
   - **Cleanliness:** Zero prompt/code edits were needed after the evaluation, so the 50-case set remains a clean, untuned test. Full report saved in `data/EVALUATION_RESULTS.md`.
 
+- **Stage A7b — User-Authored Held-Out & Stretch Evaluation (`e7ddf36`, `b9c865c`):**
+  - Added `--cases` CLI option + `reply`/`operations`/`draft_songs` recording to `scripts/evaluate.py` (`e7ddf36`); saved 12 verbatim user cases to `data/heldout_cases.json` (`b9c865c`, no edits, no prompt/code tuning).
+  - **8 Core Supported-Language Cases (`ho-en`, `ho-es`, `ho-ta`):**
+    - `multi`: **7/8 (88%)** routing & completion (`en` 2/2, `es` 2/2, `ta` 3/4), **3/3 (100%)** multi-task, **1/1** refusal, **0** fake songs, **0** unapproved changes, **0** AI errors, median `4.76s` / p95 `10.90s`.
+    - `single`: **7/8 (88%)** routing & completion, **3/3 (100%)** multi-task, **1/1** refusal, **0** fake songs, **0** unapproved changes, **0** AI errors, median `3.26s` / p95 `8.17s`.
+    - Only core failure (both modes): `ho-ta-04` (`"paatu ellam pidikala maathu"`, expected `question`) — `multi` swapped all 8 Tamil songs with confirmation warning (`type: edit`), `single` hit duplicate-search guard (`type: nothing`).
+  - **4 Unsupported-Language Stretch Cases (`ho-xx-01..04`, reported separately):**
+    - `multi`: **2/4** (`ho-xx-01` Hinglish PASS in English; `ho-xx-03` French PASS with 0 fake songs, Spanish reply; `ho-xx-02` Hindi script refused; `ho-xx-04` Telugu asked clarifying language question per R4).
+    - `single`: **3/4** (`ho-xx-01` PASS; `ho-xx-03` PASS; `ho-xx-04` PASS as Tamil via `konchem`~`konjam`; `ho-xx-02` Hindi script refused).
+    - Model calls (all 12): `multi` = 30 Gemini / 0 Groq; `single` = 19 Gemini / 0 Groq. Saved to `data/EVALUATION_HELDOUT.md`. No fixes applied yet.
+
 ---
 
 ## Next Stage (Paused — Awaiting User Instructions)
