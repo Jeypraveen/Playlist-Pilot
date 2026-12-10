@@ -152,12 +152,26 @@ def run_case(case: dict, llm, embedder, settings, template: str, mode: str) -> d
             seconds = time.perf_counter() - started
             failed = check(case, result, before, service.songs)
             added = result["draft"]["diff"]["added"] if result["draft"] else []
+            draft_songs = (
+                [
+                    {
+                        "title": service.songs[i["song_id"]]["title"],
+                        "language": service.songs[i["song_id"]]["language"],
+                    }
+                    for i in result["draft"]["items"]
+                ]
+                if result["draft"]
+                else []
+            )
             return {
                 "id": case["id"],
                 "language": case["language"],
                 "message": case["message"],
                 "expected": case["expect"]["route"],
                 "type": result["type"],
+                "reply": result["reply"],
+                "operations": result["operations"],
+                "draft_songs": draft_songs,
                 "routed": "route" not in failed,
                 "completed": not failed,
                 "failed": failed,
@@ -204,6 +218,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=["multi", "single", "both"], default="both")
     parser.add_argument("--delay", type=float, default=6.0, help="pause between cases (seconds)")
     parser.add_argument("--limit", type=int, help="only the first N cases")
+    parser.add_argument("--cases", default=str(CASES), help="path to JSON case file")
     parser.add_argument("--out", default=str(_common.ROOT / "eval_results"))
     args = parser.parse_args()
     settings = get_settings()
@@ -211,7 +226,7 @@ def main() -> None:
     if not providers:
         sys.exit("No API keys found. Put GEMINI_API_KEY and/or GROQ_API_KEY in .env.")
     embedder = build_embedder(settings)
-    cases = json.loads(CASES.read_text(encoding="utf-8"))[: args.limit]
+    cases = json.loads(Path(args.cases).read_text(encoding="utf-8"))[: args.limit]
     out = Path(args.out)
     out.mkdir(exist_ok=True)
 
