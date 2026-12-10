@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +15,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
 
     bot_name: str = "Mood"
+    resolver_mode: Literal["catalog_only", "hybrid"] = "catalog_only"
     database_path: str = str(ROOT / "data" / "playlist_pilot.db")
     allowed_origins: str = "http://localhost:5500,http://127.0.0.1:5500"
 

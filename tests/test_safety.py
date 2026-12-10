@@ -587,3 +587,15 @@ def test_detect_language_does_not_reply_spanish_to_french_or_other_languages(cli
     res = client.chat("je veux des chansons calmes pour dormir", pid)
     assert res["type"] == "edit"
     assert res["reply"].startswith('Here is a preview of "Calme"')
+
+
+def test_resolver_mode_setting_defaults_to_catalog_only(tmp_path, http):
+    from pydantic import ValidationError
+
+    from backend.config import Settings
+
+    assert make_settings(tmp_path).resolver_mode == "catalog_only"
+    assert make_settings(tmp_path, resolver_mode="hybrid").resolver_mode == "hybrid"
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, resolver_mode="invalid")
+    assert http.get("/api/config").json()["resolver_mode"] == "catalog_only"

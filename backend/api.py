@@ -78,6 +78,7 @@ def config(request: Request) -> dict:
     s = request.app.state.settings
     return {
         "bot_name": s.bot_name,
+        "resolver_mode": s.resolver_mode,
         "greeting": messages.say("en", "greeting", bot=s.bot_name),
         "max_message_chars": s.max_message_chars,
         "ai_available": bool(request.app.state.llm or request.app.state.providers),

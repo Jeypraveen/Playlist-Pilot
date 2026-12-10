@@ -212,3 +212,16 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
 
 ## Phase A Complete — Handed Off to Claude Opus
 See `HANDOFF_FOR_CLAUDE.md` for all Phase B tasks.
+
+---
+
+## Stage R — Redesign on Branch `redesign`
+
+### Phase 0 — Branch, Baseline & `RESOLVER_MODE` Switch (Completed)
+- **Date:** 2026-12-10
+- **Branch:** `redesign` (branched from `main` at `fee2927`; `main` untouched).
+- **Recorded Baseline (from `main` / `data/EVALUATION_RESULTS.md`):**
+  - Automated tests: `106 passed` (`107 passed` after adding Phase 0 `RESOLVER_MODE` test).
+  - 50-case development evaluation (`multi`): **50/50 (100%)** routing & completion, **8/8 (100%)** multi-task, **4/4** refusals, **0** fake songs, **0** unapproved changes, **0** AI errors, median `1.82s` / p95 `4.03s` / avg `2.07s` (`111` Gemini, `1` Groq). (`single`: `48/50` routing, `46/50` completion, `6/8` multi-task.)
+- **Changes:** Added `RESOLVER_MODE = catalog_only | hybrid` (default `catalog_only`) to `backend/config.py`, `.env.example`, `/api/config` (`backend/api.py`), and `tests/test_safety.py`.
+- **Checks:** `pytest -q`, `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py` all green.
