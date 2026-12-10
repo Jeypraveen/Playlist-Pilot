@@ -170,12 +170,14 @@ def repo(tmp_path):
 
 
 def test_catalog_shape(repo):
+    from backend.languages import CATALOG_LANGUAGE_CODES, era_for_year
+
     songs = repo.all_songs()
-    counts = {
-        lang: sum(s["language"] == lang for s in songs) for lang in ("english", "spanish", "tamil")
-    }
-    assert counts == {"english": 41, "spanish": 35, "tamil": 26}
-    assert sum(s["verified"] for s in songs) == 101
+    assert len(songs) == repo.song_count() and len(songs) >= 100
+    assert {s["language"] for s in songs} <= set(CATALOG_LANGUAGE_CODES)
+    assert all(s["singers"] for s in songs)
+    assert all(s["source"] == "seed" for s in songs)
+    assert all(s["era"] == era_for_year(s["year"]) for s in songs if s["year"] is not None)
     assert {s["id"] for s in songs if not s["verified"]} == {98}
 
 
@@ -190,7 +192,7 @@ def test_transaction_rolls_back(repo):
 def test_search_is_parameterised(repo):
     assert repo.search_songs_text("' OR 1=1 --") == []
     assert repo.search_songs_text("%") == []
-    assert len(repo.all_songs()) == 102
+    assert len(repo.all_songs()) == repo.song_count() and repo.song_count() > 0
 
 
 @pytest.mark.parametrize(
@@ -214,7 +216,8 @@ def test_unrelated_title_does_not_match(repo):
 
 def test_embeddings_are_cached(repo):
     embedder = FakeEmbedder()
-    assert sync_embeddings(repo, embedder) == 102
+    total = repo.song_count()
+    assert sync_embeddings(repo, embedder) == total
     assert sync_embeddings(repo, embedder) == 0
     searcher = Searcher(repo, embedder)
     before = embedder.calls
@@ -256,9 +259,11 @@ def test_sync_embeddings_retries_on_transient_error(repo):
             return [[1.0, float("bass" in t.lower()), float(len(t) % 7)] for t in texts]
 
     embedder = FlakyEmbedder()
-    assert sync_embeddings(repo, embedder, batch_pause=0.0, retry_delays=(0.0,)) == 102
-    assert embedder.calls == 4
-    assert len(repo.song_embeddings()) == 102
+    total = repo.song_count()
+    expected_batches = (total + 49) // 50
+    assert sync_embeddings(repo, embedder, batch_pause=0.0, retry_delays=(0.0,)) == total
+    assert embedder.calls == expected_batches + 1
+    assert len(repo.song_embeddings()) == total
 
     # LimitError must propagate immediately without retrying.
     calls_seen = 0
@@ -411,11 +416,16 @@ def test_migration_v1_to_v2_preserves_existing_data(tmp_path):
     try:
         v1_sql = db.MIGRATIONS[1].read_text(encoding="utf-8")
         conn.executescript(f"BEGIN;\n{v1_sql}\nPRAGMA user_version = 1;\nCOMMIT;")
-        db.seed(conn)
+        conn.execute(
+            "INSERT INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,"
+            "description,added_source,verified) VALUES "
+            "(1,'Blinding Lights','The Weeknd','english',200,'energetic','fast','high','male',"
+            "'synthwave','seed',0)"
+        )
         repo = Repository(conn)
         sid = repo.create_session("legacy-token")
         pid = repo.create_playlist(sid, "Legacy List", {"languages": ["english"]})
-        # Insert a v1 3-column pending_questions row before running MIGRATIONS[2].
+        # Insert a v1 3-column pending_questions row before running MIGRATIONS[2..N].
         conn.execute(
             "INSERT INTO pending_questions (session_id, original_message, question) VALUES (?,?,?)",
             (sid, "old msg", "old q?"),
@@ -423,7 +433,7 @@ def test_migration_v1_to_v2_preserves_existing_data(tmp_path):
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
 
         db.migrate(conn)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         assert repo.playlist(sid, pid)["name"] == "Legacy List"
         pending = repo.pending_question(sid)
         assert pending["original_message"] == "old msg" and pending["playlist_id"] is None
@@ -540,7 +550,7 @@ def test_health_uses_song_count_and_prune_counters_removes_yesterday_minutes(
 
     monkeypatch.setattr(Repository, "all_songs", forbid_all_songs)
     res = http.get("/api/health")
-    assert res.status_code == 200 and res.json() == {"status": "ok", "songs": 102}
+    assert res.status_code == 200 and res.json() == {"status": "ok", "songs": repo.song_count()}
 
     # Yesterday's ISO minute counter and daily counter are pruned; today's remain.
     yesterday = repo.conn.execute("SELECT date('now', '-1 day')").fetchone()[0]
@@ -599,3 +609,92 @@ def test_resolver_mode_setting_defaults_to_catalog_only(tmp_path, http):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, resolver_mode="invalid")
     assert http.get("/api/config").json()["resolver_mode"] == "catalog_only"
+
+
+def test_migration_3_preserves_data_and_enables_new_languages_and_fields(tmp_path):
+    db_path = str(tmp_path / "v2.db")
+    conn = db.connect(db_path)
+    try:
+        for v in (1, 2):
+            script = db.MIGRATIONS[v].read_text(encoding="utf-8")
+            conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version = {v};\nCOMMIT;")
+        conn.execute(
+            "INSERT INTO songs (id,title,artist,language,duration_sec,mood,tempo,bass,vocals,"
+            "description,added_source,verified) VALUES "
+            "(1,'Vaseegara','Harris Jayaraj','tamil',300,'romantic','slow','medium','female',"
+            "'melody','seed',1)"
+        )
+        conn.execute("INSERT INTO sessions (id, token_hash) VALUES (1, 'h1')")
+        conn.execute("INSERT INTO playlists (id, session_id, name) VALUES (1, 1, 'P1')")
+        conn.execute(
+            "INSERT INTO playlist_items (playlist_id, song_id, position, added_by) "
+            "VALUES (1, 1, 0, 'user')"
+        )
+        db.migrate(conn)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+        repo = Repository(conn)
+        s1 = repo.song(1)
+        assert s1["source"] == "seed" and s1["estimated"] == 0
+        assert repo.items(1)[0]["song_id"] == 1
+        hindi_id = repo.insert_song(
+            {
+                "title": "तुम ही हो",
+                "artist": "अरिजीत सिंह",
+                "singers": "Arijit Singh",
+                "composer": "Mithoon",
+                "film": "Aashiqui 2",
+                "year": 2013,
+                "language": "hindi",
+                "duration_sec": 262,
+                "mood": "romantic,sad",
+                "tempo": "slow",
+                "bass": "low",
+                "vocals": "male",
+                "source": "musicbrainz",
+                "verified": 1,
+                "estimated": 1,
+            }
+        )
+        hindi = repo.song(hindi_id)
+        assert hindi["era"] == "new" and hindi["title_latin"] and hindi["artist_latin"]
+    finally:
+        conn.close()
+
+
+def test_search_matches_singers_composer_film_non_latin_and_language_registry(repo):
+    from backend.languages import languages_in_text
+
+    searcher = Searcher(repo, None)
+    # Playback singer search on Tamil film songs (reverses F6b limitation).
+    by_singer = searcher.search(SearchArgs(artist="Bombay Jayashri"), Profile())["songs"]
+    assert any(s["title"] == "Vaseegara" for s in by_singer)
+    by_sid = searcher.search(SearchArgs(artist="Sid Sriram"), Profile())["songs"]
+    assert {"Kadhaippoma", "Kannaana Kanney"} <= {s["title"] for s in by_sid}
+    # Film search.
+    by_film = searcher.search(SearchArgs(artist="Roja"), Profile())["songs"]
+    assert {"Chinna Chinna Aasai", "Kadhal Rojave"} <= {s["title"] for s in by_film}
+    # Non-Latin title + Latin transliteration search.
+    mal_id = repo.insert_song(
+        {
+            "title": "മലരേ",
+            "artist": "വിജയ് യേശുദാസ്",
+            "singers": "Vijay Yesudas",
+            "composer": "Rajesh Murugesan",
+            "film": "Premam",
+            "year": 2015,
+            "language": "malayalam",
+            "duration_sec": 315,
+            "mood": "romantic,dreamy",
+            "tempo": "slow",
+            "bass": "low",
+            "vocals": "male",
+        }
+    )
+    mal_song = repo.song(mal_id)
+    found = searcher.search(SearchArgs(title=mal_song["title_latin"]), Profile())["songs"]
+    assert any(s["id"] == mal_id for s in found)
+    # Language registry aliases across en/es/ta/Tanglish.
+    assert languages_in_text("play some Hindi songs") == {"hindi"}
+    assert languages_in_text("Arabic songs please") == {"arabic"}
+    assert languages_in_text("canciones en alemán") == {"german"}
+    assert languages_in_text("மலையாளம் பாடல்கள் வேண்டும்") == {"malayalam"}

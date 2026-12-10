@@ -3,6 +3,7 @@
 Commit that file so a wiped free host does not re-embed the catalog on every start.
 """
 
+import base64
 import sys
 
 import _common  # noqa: F401
@@ -26,8 +27,8 @@ if __name__ == "__main__":
     except Exception as exc:
         sys.exit(f"Embedding failed: {type(exc).__name__}")
     lines = [
-        f"UPDATE songs SET embedding = X'{blob.hex()}', embedding_key = '{key}' "
-        f"WHERE id = {song_id} AND embedding IS NULL;"
+        f"UPDATE songs SET embedding = unb64('{base64.b64encode(blob).decode('ascii')}'), "
+        f"embedding_key = '{key}' WHERE id = {song_id} AND embedding IS NULL;"
         for song_id, blob, key in repo.song_embeddings()
     ]
     db.EMBEDDINGS_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")

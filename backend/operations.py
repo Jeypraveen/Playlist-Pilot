@@ -9,14 +9,22 @@ from rapidfuzz import fuzz, utils
 
 from . import messages
 from . import models as m
-from .search import Profile, Searcher, artist_score, base_title, mood_tags, primary_artist
+from .languages import (
+    CATALOG_LANGUAGE_CODES,
+    has_non_ascii_letters,
+    languages_in_text,
+    to_latin,
+)
+from .search import (
+    Profile,
+    Searcher,
+    base_title,
+    mood_tags,
+    song_artist_score,
+    song_people_names,
+)
 
 LEVELS = {"tempo": ["slow", "medium", "fast"], "bass": ["low", "medium", "high"]}
-LANGUAGE_WORDS = {
-    "english": ("english", "ingles", "inglés", "ஆங்கில", "angilam", "inglish"),
-    "spanish": ("spanish", "español", "espanol", "castellano", "latino", "ஸ்பானிஷ்", "spanis"),
-    "tamil": ("tamil", "tamizh", "thamizh", "தமிழ்"),
-}
 NUMBER_WORDS = {
     # English
     "two": 2,
@@ -137,13 +145,7 @@ def empty_state(name: str = "New playlist") -> dict:
 
 
 def languages_in(message: str) -> set[str]:
-    text = message.lower()
-    tokens = [t for t in utils.default_process(message).split() if len(t) >= 5]
-
-    def mentioned(word: str) -> bool:
-        return word in text or (len(word) >= 5 and any(fuzz.ratio(t, word) >= 80 for t in tokens))
-
-    return {lang for lang, words in LANGUAGE_WORDS.items() if any(map(mentioned, words))}
+    return languages_in_text(message)
 
 
 _SPANISH_MARKERS = {
@@ -295,7 +297,7 @@ def resolve_new_playlist_languages(
     """
     text = message.lower()
     if _ANY_LANGUAGE_RE.search(text):
-        return "ok", ["english", "spanish", "tamil"], True
+        return "ok", list(CATALOG_LANGUAGE_CODES), True
     mentioned = sorted(languages_in(message))
     if mentioned:
         return "ok", mentioned, True
@@ -324,11 +326,36 @@ def resolve_new_playlist_languages(
     return "unclear", [], True
 
 
+def _match_text_variants(target: str, message: str, threshold: int) -> bool:
+    targets = [base_title(target)]
+    if has_non_ascii_letters(target):
+        t_lat = to_latin(target)
+        if t_lat:
+            targets.append(base_title(t_lat))
+    msgs = [utils.default_process(message)]
+    if has_non_ascii_letters(message):
+        m_lat = to_latin(message)
+        if m_lat:
+            msgs.append(utils.default_process(m_lat))
+    for wanted in targets:
+        if not wanted:
+            continue
+        for text in msgs:
+            if not text:
+                continue
+            if len(wanted) < 5:
+                if f" {wanted} " in f" {text} ":
+                    return True
+            elif (
+                len(text) >= max(len(wanted) - 2, 4)
+                and fuzz.partial_ratio(wanted, text) >= threshold
+            ):
+                return True
+    return False
+
+
 def named_in_message(title: str, message: str) -> bool:
-    wanted, text = base_title(title), utils.default_process(message)
-    if len(wanted) < 5:
-        return f" {wanted} " in f" {text} "
-    return len(text) >= len(wanted) and fuzz.partial_ratio(wanted, text) >= 88
+    return _match_text_variants(title, message, 88)
 
 
 def _parse_number(token: str) -> int | None:
@@ -384,12 +411,7 @@ def requested_length(message: str, max_size: int = 50, is_new: bool = True) -> m
 
 def query_in_message(query: str, message: str) -> bool:
     """True only when a searched song title actually came from the user's message."""
-    wanted, text = base_title(query), utils.default_process(message)
-    if not wanted or not text:
-        return False
-    if len(wanted) < 5:
-        return f" {wanted} " in f" {text} "
-    return len(text) >= max(len(wanted) - 2, 4) and fuzz.partial_ratio(wanted, text) >= 78
+    return _match_text_variants(query, message, 78)
 
 
 def is_similarity_request(message: str) -> bool:
@@ -443,7 +465,7 @@ def reason_for(song: dict, profile: Profile) -> str:
     text = f"{song['mood'].replace(',', ', ')}; {song['tempo']} tempo, {song['bass']} bass"
     if song["id"] in profile.liked_ids:
         return f"{text}; you liked this song"
-    if primary_artist(song["artist"]).lower() in profile.liked_artists:
+    if song_people_names(song) & profile.liked_artists:
         return f"{text}; you liked this artist"
     if song["language"] in profile.preferred_languages:
         return f"{text}; one of your preferred languages"
@@ -537,7 +559,7 @@ def remove_songs(state: dict, op: m.RemoveSongs, ctx: OperationContext) -> None:
                 not f.bass or song["bass"] == f.bass,
                 not f.language or song["language"] == f.language,
                 not f.mood or f.mood.strip().lower() in mood_tags(song["mood"]),
-                not f.artist or artist_score(f.artist, song["artist"]) >= 85,
+                not f.artist or song_artist_score(f.artist, song) >= 85,
             )
         )
 

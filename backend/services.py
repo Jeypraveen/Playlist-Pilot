@@ -66,7 +66,25 @@ class PlaylistService:
         }
 
     def _items_view(self, items: list[dict]) -> list[dict]:
-        keys = ("title", "artist", "language", "duration_sec", "mood", "tempo", "bass", "verified")
+        keys = (
+            "title",
+            "artist",
+            "singers",
+            "composer",
+            "film",
+            "year",
+            "era",
+            "title_latin",
+            "artist_latin",
+            "language",
+            "duration_sec",
+            "mood",
+            "tempo",
+            "bass",
+            "source",
+            "verified",
+            "estimated",
+        )
         return [
             {
                 "item_id": i.get("item_id"),

@@ -235,3 +235,14 @@ See `HANDOFF_FOR_CLAUDE.md` for all Phase B tasks.
   - `backend/agents.py`: unread `Run.reply_language` field and write in `step()` (3 lines).
 - **Kept & listed:** `scripts/package.py` (standalone CLI helper), prompt `"reply_language"` text (preserves exact LLM behavior & test assertion), dispatch handler args, decorator-bound routes/validators.
 - **Checks:** `pytest -q` (`107 passed`, unchanged), `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py` all green.
+
+### Phase 2 — Schema v3, Singers/Composer/Film/Year/Era, Language Registry & Search Fixes (Completed)
+- **Date:** 2026-12-10
+- **Changes:**
+  - Added `MIGRATIONS[3]` (`backend/migration_3.sql`, `SCHEMA_VERSION = 3` in `backend/db.py`): rebuilt `songs` preserving all rows/FKs/embeddings, added nullable `singers`, `composer`, `film`, `year`, `era` (`old` <1990, `mid` 1990–2009, `new` >=2010), `title_latin`, `artist_latin`, `source` (default `'seed'`), `estimated` (default `0`), and removed the 3-language SQLite `CHECK` lock.
+  - Added single catalog language registry + stdlib Unicode non-Latin-to-Latin transliteration (`backend/languages.py`) for `english, spanish, tamil, malayalam, hindi, arabic, german` (en/es/ta/Tanglish/native aliases), keeping chat replies in `en/es/ta` (else English).
+  - Enriched all 102 rows in `data/seed.sql` strictly from cited `VERIFICATION_REPORT.md` + Wikipedia facts (`singers`, `year`, and `era` for all 102; `composer` and `film` for all Tamil film songs + cited rows; remaining `composer`/`film` left `NULL` and documented in `data/TO_VERIFY.md`).
+  - Converted `data/embeddings.sql` + `scripts/build_embeddings.py` to compact base64 binary `float32` (`unb64(...)`, bit-identical vectors, 0 API calls needed since embedded text did not change).
+  - Updated search (`backend/search.py`, `backend/repository.py`, `backend/operations.py`) and API responses/models (`backend/models.py`, `backend/services.py`) to match and expose `singers`, `composer`, `film`, `year`, `era`, `title_latin`, `artist_latin`, `source`, `estimated`.
+  - Deterministically fixed cross-language explicit title/artist lookups (`ho2-04` / `en-14`) in `backend/agents.py:search_catalog()` for both `curator` and `solo`, and removed all hardcoded `102 / 101 / 41 / 35 / 26` song counts from code and tests.
+- **Checks:** `pytest -q` (`110 passed`), `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py` all green.

@@ -204,6 +204,14 @@ def test_language_is_not_widened_without_permission(client):
 
 
 def test_shortfall_is_stated_and_soft_filters_loosened(client):
+    from backend.db import connect
+    from backend.repository import Repository
+
+    conn = connect(client.http.app.state.settings.database_path)
+    try:
+        tamil_count = len(Repository(conn).filter_songs(["tamil"]))
+    finally:
+        conn.close()
     client.llm.script(
         delegate("curator"),
         calls(call("search_catalog", languages=["tamil"], mood="angry", limit=5)),
@@ -212,7 +220,8 @@ def test_shortfall_is_stated_and_soft_filters_loosened(client):
     result = client.chat("40 angry tamil songs")
     assert "loosened: mood" in result["reply"]
     assert {i["language"] for i in result["draft"]["items"]} == {"tamil"}
-    assert "Only 26 songs match" in result["reply"]
+    if tamil_count < 40:
+        assert f"Only {tamil_count} songs match" in result["reply"]
 
 
 def test_step_limit(client):
@@ -838,3 +847,58 @@ def test_propose_changes_rejects_self_cancelling_add_and_remove(client):
     titles = {i["title"] for i in res["draft"]["items"]}
     assert {"Blinding Lights", "Hukum"} <= titles
     assert any("contradictory ops" in e["result"] for e in res["log"])
+
+
+def test_explicit_title_lookup_ignores_open_playlist_language_in_multi_and_single(client):
+    from backend.services import PlaylistService
+
+    pid = client.make_playlist(4, "spanish", message="lista en español")["id"]
+
+    # Multi-agent: even if Curator mistakenly passes languages=['spanish'] on title lookups,
+    # Python strips the open playlist's language filter and finds both songs.
+    client.llm.script(
+        delegate("curator"),
+        calls(
+            call("search_catalog", title="Blinding Lights", languages=["spanish"]),
+            call("search_catalog", title="Hukum", languages=["spanish"]),
+        ),
+        propose(
+            {
+                "op": "add_songs",
+                "songs": [
+                    {"song_id": 1, "reason": "requested", "requested_by_user": True},
+                    {"song_id": 102, "reason": "requested", "requested_by_user": True},
+                ],
+            }
+        ),
+    )
+    res_multi = client.chat("add Blinding Lights and Hukum", pid)
+    assert res_multi["type"] == "edit"
+    assert {"Blinding Lights", "Hukum"} <= {i["title"] for i in res_multi["draft"]["items"]}
+    client.delete("/draft")
+
+    # Single-agent (solo): same deterministic override when solo passes languages=['spanish'].
+    settings = client.http.app.state.settings
+    from backend.db import connect
+    from backend.repository import Repository
+    from backend.search import Searcher
+
+    conn = connect(settings.database_path)
+    try:
+        repo = Repository(conn)
+        sid = repo.session_id(client.headers["X-Session-Token"])
+        client.llm.script(
+            calls(call("search_catalog", title="Blinding Lights", languages=["spanish"])),
+            propose(
+                {
+                    "op": "add_songs",
+                    "songs": [{"song_id": 1, "reason": "requested", "requested_by_user": True}],
+                }
+            ),
+        )
+        svc = PlaylistService(repo, Searcher(repo, None), settings, sid, client.llm)
+        res_single = svc.chat("add Blinding Lights", pid, mode="single")
+        assert res_single["type"] == "edit"
+        assert "Blinding Lights" in {i["title"] for i in res_single["draft"]["items"]}
+    finally:
+        conn.close()

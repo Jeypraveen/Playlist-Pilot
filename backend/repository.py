@@ -6,14 +6,23 @@ import sqlite3
 from typing import Any
 
 from .db import transaction
+from .languages import era_for_year, has_non_ascii_letters, to_latin
 
 SONG_COLUMNS = (
-    "id, title, artist, language, duration_sec, mood, tempo, bass, vocals, "
-    "description, added_source, verified"
+    "id, title, artist, singers, composer, film, year, era, title_latin, artist_latin, "
+    "language, duration_sec, mood, tempo, bass, vocals, description, added_source, source, "
+    "verified, estimated"
 )
 SONG_FIELDS = (
     "title",
     "artist",
+    "singers",
+    "composer",
+    "film",
+    "year",
+    "era",
+    "title_latin",
+    "artist_latin",
     "language",
     "duration_sec",
     "mood",
@@ -22,8 +31,42 @@ SONG_FIELDS = (
     "vocals",
     "description",
     "added_source",
+    "source",
     "verified",
+    "estimated",
 )
+
+
+def _normalise_song_data(data: dict) -> dict:
+    year = data.get("year")
+    source = data.get("source") or data.get("added_source") or "seed"
+    added_source = data.get("added_source") or source
+    title = data["title"]
+    artist = data["artist"]
+    return {
+        "title": title,
+        "artist": artist,
+        "singers": data.get("singers"),
+        "composer": data.get("composer"),
+        "film": data.get("film"),
+        "year": year,
+        "era": data.get("era") or era_for_year(year),
+        "title_latin": data.get("title_latin")
+        or (to_latin(title) if has_non_ascii_letters(title) else None),
+        "artist_latin": data.get("artist_latin")
+        or (to_latin(artist) if has_non_ascii_letters(artist) else None),
+        "language": data["language"],
+        "duration_sec": data["duration_sec"],
+        "mood": data["mood"],
+        "tempo": data["tempo"],
+        "bass": data["bass"],
+        "vocals": data["vocals"],
+        "description": data.get("description", ""),
+        "added_source": added_source,
+        "source": source,
+        "verified": int(bool(data.get("verified", 0))),
+        "estimated": int(bool(data.get("estimated", 0))),
+    }
 
 
 class Repository:
@@ -93,26 +136,38 @@ class Repository:
         return self._all(f"SELECT {SONG_COLUMNS} FROM songs{where} ORDER BY id", tuple(params))
 
     def search_songs_text(self, text: str, limit: int = 50) -> list[dict]:
-        escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        like = f"%{escaped}%"
+        terms = [text]
+        latin = to_latin(text) if has_non_ascii_letters(text) else None
+        if latin and latin != text:
+            terms.append(latin)
+        cols = ("title", "title_latin", "artist", "artist_latin", "singers", "composer", "film")
+        clauses, params = [], []
+        for term in terms:
+            escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{escaped}%"
+            for col in cols:
+                clauses.append(f"COALESCE({col}, '') LIKE ? ESCAPE '\\'")
+                params.append(like)
+        where = " OR ".join(clauses)
         return self._all(
-            f"SELECT {SONG_COLUMNS} FROM songs WHERE title LIKE ? ESCAPE '\\' "
-            "OR artist LIKE ? ESCAPE '\\' ORDER BY title LIMIT ?",
-            (like, like, limit),
+            f"SELECT {SONG_COLUMNS} FROM songs WHERE {where} ORDER BY title LIMIT ?",
+            (*params, limit),
         )
 
     def insert_song(self, data: dict) -> int:
+        row = _normalise_song_data(data)
         marks = ",".join("?" * len(SONG_FIELDS))
         return self.conn.execute(
             f"INSERT INTO songs ({','.join(SONG_FIELDS)}) VALUES ({marks})",
-            tuple(data[f] for f in SONG_FIELDS),
+            tuple(row[f] for f in SONG_FIELDS),
         ).lastrowid
 
     def update_song(self, song_id: int, data: dict) -> bool:
+        row = _normalise_song_data(data)
         assignments = ", ".join(f"{f} = ?" for f in SONG_FIELDS)
         cur = self.conn.execute(
             f"UPDATE songs SET {assignments} WHERE id = ?",
-            (*(data[f] for f in SONG_FIELDS), song_id),
+            (*(row[f] for f in SONG_FIELDS), song_id),
         )
         return cur.rowcount > 0
 

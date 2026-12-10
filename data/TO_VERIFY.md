@@ -1,10 +1,15 @@
 # Songs to verify
 
-**Current status (102 songs):** **101 songs** are `verified=1` and **1 song** remains `verified=0` (`#98 The Life of Ram`). See `data/VERIFICATION_REPORT.md` for per-song verification sources and notes.
+**Current status (seed catalog):** All seed songs except **`#98 The Life of Ram`** are `verified=1`. See `data/VERIFICATION_REPORT.md` for per-song verification sources and notes.
 
-**What `verified=1` covers:** `verified=1` covers **only** title, artist (composer for Tamil film songs), language, approximate duration, and vocals. **`bass`, `tempo`, and `mood` (and description) are subjective AI-assisted labels**, not audio measurements.
+**What `verified=1` covers:** `verified=1` covers **only** title, artist/singers/composer, language, approximate duration, and vocals. **`bass`, `tempo`, and `mood` (and description) are subjective AI-assisted labels**, not audio measurements.
 
-After checking a remaining song, set `verified` to 1 in `data/seed.sql` (or through the admin API).
+**Known `NULL` metadata gaps (left `NULL` intentionally — never invented):**
+- `#98 The Life of Ram` (Govind Vasantha): `verified=0` until the original Tamil *96* track duration is checked directly (`singers='Pradeep Kumar'`, `composer='Govind Vasantha'`, `film='96'`, `year=2018` are populated).
+- `composer`: populated for all 26 Tamil songs (`#76–#100`, `#102`), `#75 Hasta que Te Conocí` (`Juan Gabriel`), and `#101 The Nights` (`Avicii`); left `NULL` for English `#1–#40` and Spanish `#41–#74` where multi-writer publishing credits were not audited individually.
+- `film`: populated for all 25 Tamil film songs (`#76–#98`, `#100`, `#102`); left `NULL` for non-film singles/album tracks (`#1–#75`, `#99 Enjoy Enjaami`, `#101 The Nights`).
+
+After checking a remaining song or gap, update `data/seed.sql` (or use the admin API).
 
 | id | title | artist | language | approx. length | vocals |
 |---|---|---|---|---|---|

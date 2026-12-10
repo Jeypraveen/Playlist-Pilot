@@ -2,9 +2,11 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
-Language = Literal["english", "spanish", "tamil"]
+from .languages import CatalogLanguage, Era, era_for_year, has_non_ascii_letters, to_latin
+
+Language = CatalogLanguage
 Tempo = Literal["slow", "medium", "fast"]
 Bass = Literal["low", "medium", "high"]
 Vocals = Literal["male", "female", "duet", "group", "instrumental"]
@@ -174,7 +176,7 @@ class MoveIn(Strict):
 
 
 class PreferencesIn(Strict):
-    preferred_languages: list[Language] = Field(max_length=3)
+    preferred_languages: list[Language] = Field(max_length=7)
 
 
 class FeedbackIn(Strict):
@@ -186,6 +188,13 @@ class FeedbackIn(Strict):
 class SongIn(Strict):
     title: str = Field(min_length=1, max_length=200)
     artist: str = Field(min_length=1, max_length=200)
+    singers: str | None = Field(None, max_length=300)
+    composer: str | None = Field(None, max_length=200)
+    film: str | None = Field(None, max_length=200)
+    year: int | None = Field(None, ge=1900, le=2100)
+    era: Era | None = None
+    title_latin: str | None = Field(None, max_length=200)
+    artist_latin: str | None = Field(None, max_length=200)
     language: Language
     duration_sec: int = Field(ge=30, le=1200)
     mood: str = Field(min_length=1, max_length=100)
@@ -194,7 +203,9 @@ class SongIn(Strict):
     vocals: Vocals
     description: str = Field("", max_length=500)
     added_source: str = Field("admin", max_length=40)
+    source: str | None = Field(None, max_length=40)
     verified: bool = False
+    estimated: bool = False
 
     @field_validator("title", "artist")
     @classmethod
@@ -203,6 +214,14 @@ class SongIn(Strict):
         if not value:
             raise ValueError("value is empty")
         return value
+
+    @field_validator("singers", "composer", "film", "title_latin", "artist_latin")
+    @classmethod
+    def clean_optional(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = clean_text(value, 300)
+        return cleaned or None
 
     @field_validator("mood")
     @classmethod
@@ -220,7 +239,26 @@ class SongIn(Strict):
             raise ValueError("added_source is empty")
         return value
 
+    @field_validator("source")
+    @classmethod
+    def clean_opt_source(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return clean_text(value, 40) or None
+
     @field_validator("description")
     @classmethod
     def clean_description(cls, value: str) -> str:
         return clean_text(value, 500)
+
+    @model_validator(mode="after")
+    def populate_derived(self) -> "SongIn":
+        if self.era is None and self.year is not None:
+            self.era = era_for_year(self.year)
+        if not self.source:
+            self.source = self.added_source
+        if self.title_latin is None and has_non_ascii_letters(self.title):
+            self.title_latin = to_latin(self.title)
+        if self.artist_latin is None and has_non_ascii_letters(self.artist):
+            self.artist_latin = to_latin(self.artist)
+        return self

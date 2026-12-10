@@ -14,6 +14,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
 from . import models as m
+from .languages import CATALOG_LANGUAGE_CODES
 from .llm import LLM, LLMError
 from .operations import (
     OperationContext,
@@ -42,8 +43,8 @@ For an unsupported language, either ask one short question in English (which of 
 or Tamil they want) or proceed best-effort and reply in English.
 - Never invent songs or ids. Use only ids shown in the playlist or in observations.
 - When searching for a named song or artist, write names in Latin script as normally spelled.
-- Languages are "english", "spanish", "tamil". Never change or widen the language unless the \
-user asked for it.
+- Catalog languages are "english", "spanish", "tamil", "malayalam", "hindi", "arabic", "german". \
+Never change or widen the playlist language unless the user asked for it.
 """
 
 SUPERVISOR_TOOLS = """You are the Supervisor. Pick exactly one tool:
@@ -65,7 +66,8 @@ If the message holds several tasks, put ALL of them in "task"."""
 CURATOR_TOOLS = """You are the Curator. Find songs. You may make several calls at once:
 - search_catalog {"query": "english description of the sound", "title": null, "artist": null, \
 "languages": [], "mood": null, "tempo": null, "bass": null, "vocals": null, "limit": 10}
-  Use title/artist only for songs or artists the user named. mood is one of happy, sad, chill, \
+  Use title/artist only for songs, artists, singers, composers or films the user named \
+(leave languages empty when looking up a specific song title). mood is one of happy, sad, chill, \
 energetic, romantic, angry, nostalgic, dreamy, party. tempo: slow|medium|fast. \
 bass: low|medium|high. Omit anything the user did not ask for.
 - similar_songs {"song_id": 1, "limit": 5}
@@ -142,7 +144,11 @@ class Run:
 
 
 def song_brief(song: dict) -> dict:
-    return {k: song[k] for k in ("id", "title", "artist", "language", "mood", "tempo", "bass")}
+    base = {k: song[k] for k in ("id", "title", "artist", "language", "mood", "tempo", "bass")}
+    for extra in ("singers", "composer", "film", "year", "era"):
+        if song.get(extra) is not None:
+            base[extra] = song[extra]
+    return base
 
 
 def playlist_view(run: Run) -> dict:
@@ -182,10 +188,16 @@ def search_catalog(run: Run, args: dict) -> tuple[str, str]:
     allowed = run.working["brief"]["languages"]
     mentioned = languages_in(run.ops.message)
     named_lookup = bool(parsed.title or parsed.artist)
-    if allowed and run.working["items"]:
+    if parsed.title:
+        # Explicit title lookups deterministically ignore the open playlist's language filter
+        # unless the user explicitly named a language in this message.
+        parsed.languages = [x for x in parsed.languages if x in mentioned]
+    elif parsed.artist and allowed and run.working["items"]:
+        parsed.languages = [x for x in parsed.languages if x in mentioned]
+    elif allowed and run.working["items"]:
         # Keep the playlist's language unless the user named another one.
         permitted = [x for x in parsed.languages if x in allowed or x in mentioned]
-        parsed.languages = permitted or ([] if named_lookup else allowed)
+        parsed.languages = permitted or allowed
     elif not run.working["items"] and not named_lookup:
         status, resolved, enforced = resolve_new_playlist_languages(
             run.ops.message, run.ops.profile.preferred_languages
@@ -270,7 +282,7 @@ def propose_changes(run: Run, args: dict) -> tuple[str, str]:
                 "song language is unclear; use ask_user to ask which language "
                 "(English, Spanish, or Tamil) the user wants"
             )
-        if resolved and len(resolved) < 3:
+        if resolved and len(resolved) < len(CATALOG_LANGUAGE_CODES):
             if enforced:
                 kept = [x for x in start["brief"]["languages"] if x in resolved]
                 start["brief"]["languages"] = kept or list(resolved)

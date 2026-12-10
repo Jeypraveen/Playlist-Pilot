@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from rapidfuzz import fuzz, utils
 
+from .languages import has_non_ascii_letters, to_latin
 from .llm import Embedder, LimitError
 from .models import SearchArgs
 from .repository import Repository
@@ -25,7 +26,30 @@ def primary_artist(artist: str) -> str:
 
 
 def artist_names(artist: str) -> set[str]:
-    return {a.strip().lower() for a in re.split(r"\s+(?:and|with|ft\.?|feat\.?)\s+|,\s*", artist)}
+    if not artist:
+        return set()
+    parts = re.split(r"\s+(?:and|with|ft\.?|feat\.?|&)\s+|,\s*|;\s*", artist)
+    names: set[str] = set()
+    for part in parts:
+        cleaned = part.strip()
+        if not cleaned:
+            continue
+        names.add(cleaned.lower())
+        if has_non_ascii_letters(cleaned):
+            latin = to_latin(cleaned)
+            if latin:
+                names.add(latin.lower())
+    return names
+
+
+def song_people_names(song: dict) -> set[str]:
+    """All artist, singer, and composer names (including Latin transliterations) for a song."""
+    names: set[str] = set()
+    for key in ("artist", "artist_latin", "singers", "composer"):
+        val = song.get(key)
+        if val:
+            names |= artist_names(val)
+    return names
 
 
 def base_title(title: str) -> str:
@@ -36,7 +60,7 @@ def mood_tags(mood: str) -> set[str]:
     return {tag.strip().lower() for tag in mood.split(",") if tag.strip()}
 
 
-def title_score(query: str, title: str) -> float:
+def _single_title_score(query: str, title: str) -> float:
     q, t = utils.default_process(query), utils.default_process(title)
     if not q or not t:
         return 0
@@ -48,9 +72,47 @@ def title_score(query: str, title: str) -> float:
     return score
 
 
+def title_score(query: str, title: str, title_latin: str | None = None) -> float:
+    queries = [query]
+    if has_non_ascii_letters(query):
+        q_lat = to_latin(query)
+        if q_lat and q_lat != query:
+            queries.append(q_lat)
+    candidates = [title]
+    if title_latin:
+        candidates.append(title_latin)
+    elif has_non_ascii_letters(title):
+        t_lat = to_latin(title)
+        if t_lat:
+            candidates.append(t_lat)
+    return max(_single_title_score(q, c) for q in queries for c in candidates)
+
+
 def artist_score(query: str, artist: str) -> float:
-    q = utils.default_process(query)
-    return max(fuzz.WRatio(q, utils.default_process(a)) for a in [artist, *artist_names(artist)])
+    queries = [utils.default_process(query)]
+    if has_non_ascii_letters(query):
+        q_lat = to_latin(query)
+        if q_lat:
+            queries.append(utils.default_process(q_lat))
+    queries = [q for q in queries if q]
+    targets = [utils.default_process(a) for a in [artist, *artist_names(artist)] if a]
+    targets = [t for t in targets if t]
+    if not queries or not targets:
+        return 0
+    return max(fuzz.WRatio(q, t) for q in queries for t in targets)
+
+
+def song_artist_score(query: str, song: dict) -> float:
+    """Match an artist/creator query against artist, singers, composer, and film."""
+    fields = [
+        song.get("artist") or "",
+        song.get("artist_latin") or "",
+        song.get("singers") or "",
+        song.get("composer") or "",
+        song.get("film") or "",
+    ]
+    scores = [artist_score(query, f) for f in fields if f]
+    return max(scores, default=0.0)
 
 
 @dataclass
@@ -63,7 +125,7 @@ class Profile:
     blocked_artists: set[str] = field(default_factory=set)
 
     def blocks(self, song: dict) -> bool:
-        return bool(self.blocked_artists & artist_names(song["artist"]))
+        return bool(self.blocked_artists & song_people_names(song))
 
 
 def load_profile(repo: Repository, sid: int) -> Profile:
@@ -201,9 +263,22 @@ class Searcher:
         words = {w for w in utils.default_process(query).split() if len(w) > 2}
         scores = {}
         for song in songs:
-            text = utils.default_process(
-                f"{song['mood']} {song['tempo']} {song['bass']} bass {song['description']}"
+            meta = " ".join(
+                filter(
+                    None,
+                    [
+                        song.get("singers"),
+                        song.get("composer"),
+                        song.get("film"),
+                        song["mood"],
+                        song["tempo"],
+                        song["bass"],
+                        "bass",
+                        song["description"],
+                    ],
+                )
             )
+            text = utils.default_process(meta)
             scores[song["id"]] = len(words & set(text.split())) / max(len(words), 1)
         return scores
 
@@ -218,13 +293,30 @@ class Searcher:
         allowed = [s for s in songs if not profile.blocks(s) and s["id"] not in profile.wrong_ids]
         relevance = self._relevance(allowed, query)
         wanted = {m.lower() for m in moods or []}
+        query_words = {w for w in utils.default_process(query).split() if len(w) > 2}
 
         def score(song: dict) -> float:
             value = relevance.get(song["id"], 0.0)
             value += 0.3 * len(wanted & mood_tags(song["mood"]))
+            if query_words:
+                credit_text = utils.default_process(
+                    " ".join(
+                        filter(
+                            None,
+                            [
+                                song.get("artist"),
+                                song.get("singers"),
+                                song.get("composer"),
+                                song.get("film"),
+                            ],
+                        )
+                    )
+                )
+                if query_words & set(credit_text.split()):
+                    value += 0.35
             if song["id"] in profile.liked_ids:
                 value += 0.25
-            if primary_artist(song["artist"]).lower() in profile.liked_artists:
+            if song_people_names(song) & profile.liked_artists:
                 value += 0.2
             if song["language"] in profile.preferred_languages:
                 value += 0.15
@@ -277,12 +369,12 @@ class Searcher:
         for song in rows:
             scores = []
             if args.title:
-                score = title_score(args.title, song["title"])
+                score = title_score(args.title, song["title"], song.get("title_latin"))
                 if score < TITLE_THRESHOLD:
                     continue
                 scores.append(score)
             if args.artist:
-                score = artist_score(args.artist, song["artist"])
+                score = song_artist_score(args.artist, song)
                 # A clear title match survives a rough artist spelling.
                 if score < ARTIST_THRESHOLD and not (args.title and scores[0] >= 90):
                     continue
@@ -310,12 +402,18 @@ class Searcher:
         ]
         known = self.vectors()
         moods = mood_tags(song["mood"])
+        people = song_people_names(song)
+        film = (song.get("film") or "").strip().lower()
         ordered = self.rank(rows, profile)
         position = {s["id"]: i for i, s in enumerate(ordered)}
 
         def score(other: dict) -> float:
             value = len(moods & mood_tags(other["mood"])) * 0.3
             value += 0.2 * (other["tempo"] == song["tempo"]) + 0.2 * (other["bass"] == song["bass"])
+            if people and (people & song_people_names(other)):
+                value += 0.15
+            if film and film == (other.get("film") or "").strip().lower():
+                value += 0.1
             if song["id"] in known and other["id"] in known:
                 value += float(known[song["id"]] @ known[other["id"]])
             return value - position[other["id"]] * 0.001
