@@ -24,7 +24,7 @@
   {"id": "es-03", "language": "es", "message": "quiero musica relajada en ingles, 40 minutos", "setup": "none", "expect": {"route": "create", "languages": ["english"], "minutes": 40}},
   {"id": "es-04", "language": "es", "message": "lista romantica en tamil porfa", "setup": "none", "expect": {"route": "create", "languages": ["tamil"]}},
   {"id": "es-05", "language": "es", "message": "algo alegre para cosinar, llamala Cocina", "setup": "none", "expect": {"route": "create", "name": "Cocina"}},
-  {"id": "es-06", "language": "es", "message": "más bajo", "setup": "spanish", "expect": {"route": "edit", "ops": ["adjust_sound"], "bass": "up"}},
+  {"id": "es-06", "language": "es", "message": "más graves, por favor", "setup": "spanish", "expect": {"route": "edit", "ops": ["adjust_sound"], "bass": "up"}},
   {"id": "es-07", "language": "es", "message": "quita las canciones lentas", "setup": "spanish", "expect": {"route": "edit", "ops": ["remove_songs"], "no_tempo": "slow"}},
   {"id": "es-08", "language": "es", "message": "cambia el nombre a Verano", "setup": "spanish", "expect": {"route": "edit", "ops": ["rename"], "name": "Verano"}},
   {"id": "es-09", "language": "es", "message": "que sean 12 canciones", "setup": "spanish", "expect": {"route": "edit", "ops": ["set_length"], "count": 12}},
