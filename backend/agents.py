@@ -123,7 +123,6 @@ class Run:
     not_found: list[str] = field(default_factory=list)
     relaxed: list[str] = field(default_factory=list)
     task: str = ""
-    reply_language: str | None = None
     outcome: str | None = None  # proposal | question | refusal | undo | step_limit | nothing
     proposal: dict | None = None
     is_new: bool = False
@@ -371,8 +370,6 @@ def step(run: Run, agent: str) -> str:
     run.steps += 1
     system = SHARED_RULES.format(bot=run.bot_name) + PROMPTS[agent]
     reply = run.llm.generate(system, context(run))
-    if reply.get("reply_language") in ("en", "es", "ta"):
-        run.reply_language = reply["reply_language"]
     calls = reply.get("calls")
     if calls == [] and agent in ("editor", "solo") and run.not_found:
         run.record(agent, "stop", "nothing to change: requested song is not in the catalog")

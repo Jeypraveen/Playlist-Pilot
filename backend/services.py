@@ -347,11 +347,9 @@ class PlaylistService:
         self.repo.add_log(self.sid, run.log)
         # Reply in Spanish/Tamil only when the message has clear signals for that language.
         reply_lang = language if language in ("es", "ta") else "en"
-        return self._finish_chat(run, message, playlist, reply_lang, matching_draft)
+        return self._finish_chat(run, message, playlist, reply_lang)
 
-    def _finish_chat(
-        self, run, message: str, playlist: dict | None, language: str, draft: dict | None
-    ) -> dict:
+    def _finish_chat(self, run, message: str, playlist: dict | None, language: str) -> dict:
         extra = []
         if run.not_found:
             extra.append(

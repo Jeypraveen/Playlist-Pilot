@@ -8,7 +8,6 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parent.parent
-LANGUAGES = ("english", "spanish", "tamil")
 
 
 class Settings(BaseSettings):

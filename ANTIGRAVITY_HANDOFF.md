@@ -224,4 +224,14 @@ See `HANDOFF_FOR_CLAUDE.md` for all Phase B tasks.
   - Automated tests: `106 passed` (`107 passed` after adding Phase 0 `RESOLVER_MODE` test).
   - 50-case development evaluation (`multi`): **50/50 (100%)** routing & completion, **8/8 (100%)** multi-task, **4/4** refusals, **0** fake songs, **0** unapproved changes, **0** AI errors, median `1.82s` / p95 `4.03s` / avg `2.07s` (`111` Gemini, `1` Groq). (`single`: `48/50` routing, `46/50` completion, `6/8` multi-task.)
 - **Changes:** Added `RESOLVER_MODE = catalog_only | hybrid` (default `catalog_only`) to `backend/config.py`, `.env.example`, `/api/config` (`backend/api.py`), and `tests/test_safety.py`.
-- **Checks:** `pytest -q`, `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py` all green.
+- **Checks:** `pytest -q`, `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py` all green (`107 passed`).
+
+### Phase 1 — Dead Code Audit & Cleanup (Completed)
+- **Date:** 2026-12-10
+- **Report:** Wrote full AST + Ruff `F401/F841/ARG/PIE/ERA` audit with evidence to `data/CLEANUP_REPORT.md`.
+- **Removed (clearly dead, 0 behavior change, 5 lines removed, 0 files deleted):**
+  - `backend/config.py`: unused `LANGUAGES` tuple (1 line).
+  - `backend/services.py`: unused `draft` parameter on private `_finish_chat()` helper.
+  - `backend/agents.py`: unread `Run.reply_language` field and write in `step()` (3 lines).
+- **Kept & listed:** `scripts/package.py` (standalone CLI helper), prompt `"reply_language"` text (preserves exact LLM behavior & test assertion), dispatch handler args, decorator-bound routes/validators.
+- **Checks:** `pytest -q` (`107 passed`, unchanged), `ruff check .`, `ruff format --check .`, `scripts/scan_secrets.py` all green.
