@@ -1,124 +1,116 @@
 # Playlist Pilot
 
-A chat playlist builder and editor. The bot is called **Mood**. You describe a moment or a sound
-in English, Spanish or Tamil, get a preview, and keep refining the same playlist.
+A chat playlist builder and editor. The bot is called **Mood**. Describe a moment or sound in
+English, Spanish, or Tamil (Tamil script or romanised Tanglish), review a preview diff, and refine
+the same playlist over multiple turns. Nothing is saved until you approve.
 
-AI playlists and chat already exist in some streaming apps. This is a portfolio project showing
-multilingual intent handling, multi-turn editing, agent orchestration and safe changes.
+This is a portfolio project focused on multilingual intent handling, multi-turn stateful editing,
+agent orchestration, and safe preview/approval workflows. It uses a local SQLite catalog (Spotify,
+YouTube, and other streaming platforms are not used).
 
-**Status:** the backend, precomputed catalog embeddings (`data/embeddings.sql`), and a minimal UI
-work locally (103 automated tests passing). Live Gemini (`gemini-3.5-flash-lite`,
-`gemini-embedding-2`) and Groq (`openai/gpt-oss-120b`) calls—including English, Spanish, Tamil,
-Tanglish, and Groq fallback—have been verified (`API_VERIFICATION.md`). The 50-message evaluation
-(`scripts/evaluate.py`) has **not** been run yet, and nothing is deployed.
-
-## Problem
-A list of songs is not enough. People want to adjust it ("more bass", "remove slow songs",
-"make it 40 minutes") without starting over, and without an assistant silently deleting the songs
-they chose.
+## Tech Stack
+- **Backend:** Python 3.13, FastAPI, Pydantic, SQLite (no CSV, no ORM)
+- **Orchestration & Search:** LangGraph (`Supervisor -> Curator -> Editor`, plus a single-agent
+  baseline), RapidFuzz, NumPy cosine similarity over precomputed embeddings (`data/embeddings.sql`)
+- **Models:** Google Gemini (`gemini-3.5-flash-lite` chat, `gemini-embedding-2` embeddings) with
+  automatic retry and fallback to Groq (`openai/gpt-oss-120b`)
+- **Frontend:** Static HTML/CSS/JS (`frontend/`, minimal Phase A UI; API URL in `frontend/config.js`)
+- **Quality:** Pytest (106 mock-only tests), Ruff (lint + format), GitHub Actions CI, secret scanner
 
 ## Architecture
 ```
-Browser (GitHub Pages: index.html, app.js, style.css)
+Browser (frontend/: index.html, config.js, app.js, style.css)
    | JSON + anonymous session token
-FastAPI (Render) ---- limits: body size, per IP, global AI cap, CORS
+FastAPI (backend/api.py) -- body limit, per-IP & global daily caps, CORS
    |
-services.py ---- only approve / undo / clicks write playlists
+PlaylistService (backend/services.py) -- only approve / undo / clicks write to DB
    |
-LangGraph:  Supervisor --> Curator --> Editor        (6 LLM steps per message, shared)
-             ask_user      search_catalog            get_playlist
-             refuse        similar_songs             propose_changes
-             undo_preview                            undo_preview, ask_user
-                              |                           |
-                        search.py                   operations.py (typed Pydantic ops,
-                   SQL filters, RapidFuzz,          protected songs, language guard,
-                   embeddings with NumPy            diff for the preview)
-                              \___________  ______________/
-                                          \/
-                                repository.py --> SQLite
+LangGraph (backend/agents.py):  Supervisor --> Curator --> Editor   (6-step shared cap)
+                                 ask_user       search_catalog       get_playlist
+                                 refuse         similar_songs        propose_changes
+                                 undo_preview                        undo_preview, ask_user
+                                                    |                     |
+                                              backend/search.py    backend/operations.py
+                                              (SQL + RapidFuzz +   (typed Pydantic ops,
+                                               NumPy embeddings)    protection, lang guard, diff)
+                                                     \_______  __________/
+                                                             \/
+                                                   backend/repository.py --> SQLite
 
-LLM: Gemini, retry, then Groq
+LLM Layer (backend/llm.py): Gemini (temp=0.2) -> retry -> Groq fallback (45s chat deadline)
 ```
 
-## Safety rules enforced in Python
-- Songs are added only by catalog ids that a search returned.
-- A preview saves nothing to a playlist. Approve, undo and manual clicks are the only writes, and
-  stale previews cannot overwrite newer manual edits (`409 stale_draft`).
-- Removing a song you added, or more than half a playlist, needs explicit confirmation.
-- Explicit song counts and durations in the message (digits or en/es/ta/Tanglish number words) are
-  enforced even if the model omits `set_length`.
-- New playlists default to your preferred languages, or else the message's language (Tamil for
-  Tamil script/Tanglish, Spanish for Spanish, English for plain English); mixed languages are
-  returned only when asked or preferred, and unclear languages trigger one clarifying question.
-- Each chat request has a configurable wall-clock deadline (`CHAT_DEADLINE_SECONDS=45`), skips
-  retrying permanent `4xx` errors (except `408`/`429`), and falls back from Gemini to Groq.
-- Blocked artists and songs marked wrong are never picked.
-- Chat replies are fixed templates. Model text is limited to song reasons (120 characters),
-  one question (200) and playlist names (80).
+## Safety Rules Enforced in Python
+- Songs can only be added using catalog IDs returned by a tool in the current run.
+- Previews write nothing to saved playlists; stale drafts cannot overwrite manual edits (`409`).
+- Removing user-added songs or more than half a playlist requires explicit confirmation.
+- Explicit song counts and durations (digits + en/es/ta/Tanglish number words) are enforced even if
+  the model omits `set_length`.
+- Self-cancelling `propose_changes` calls (adding and removing the same song in one call) are
+  rejected with a retry hint.
+- Chat replies use fixed templates (`backend/messages.py`); free-text fields are bounded.
 
-## Setup
-Python 3.13.
+## Run Locally
+Python 3.13 required.
 ```bash
 python -m venv .venv
-. .venv/bin/activate            # Windows: .venv\Scripts\activate
+. .venv/bin/activate                  # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env            # add your keys; never commit this file
-python scripts/seed_db.py       # safe to rerun
-python scripts/build_embeddings.py   # needs the Gemini key
+cp .env.example .env                  # add GEMINI_API_KEY and GROQ_API_KEY; never commit .env
+python scripts/seed_db.py             # seeds 102 songs + precomputed embeddings (safe to rerun)
 uvicorn backend.main:app --port 8000
-python -m http.server 5500 -d frontend    # second terminal, open http://localhost:5500
+python -m http.server 5500 -d frontend  # second terminal -> open http://localhost:5500
 ```
-Reset the database: `python scripts/reset_db.py`.
+Reset local DB: `python scripts/reset_db.py --yes`. Rebuild embeddings after catalog edits:
+`python scripts/build_embeddings.py`.
 
-## Tests and evaluation
+## Tests and Evaluation
 ```bash
-pytest                                        # fake model, no keys needed
-ruff check .
-python scripts/evaluate.py --mode both --delay 8    # real models, uses your quota
+pytest                                                          # 106 tests, fake LLM, no keys
+ruff check . && ruff format --check .
+python scripts/scan_secrets.py
+python scripts/evaluate.py --mode both --delay 8                # real APIs, uses quota
+python scripts/evaluate.py --cases data/heldout2_cases.json --mode both --delay 8
 ```
-`data/eval_cases.json` holds 50 labelled messages (20 English, 18 Spanish, 12 Tamil), 8 of them
-multi-task. Targets: routing 90%+, multi-task completion 80%+, unknown songs added 0,
-unapproved changes 0. **No results yet.**
 
-## Admin API
-Disabled unless `ADMIN_API_KEY` is set. Send it as `X-Admin-Key`.
-`GET/POST /api/admin/songs`, `PUT /api/admin/songs/{id}`,
-`DELETE /api/admin/songs/{id}?confirm=true`. Changed song text gets a new embedding, or the old
-one is removed if that fails.
+## Evaluation Results
+All runs used `gemini-3.5-flash-lite` (primary), `openai/gpt-oss-120b` (Groq fallback), and
+`gemini-embedding-2:768` at `--delay 8`. Across all three sets: **0 fake songs added**, **0
+unapproved changes**, and **0 AI errors**.
 
-## Deployment
-**Backend (Render):** push to GitHub, create a Blueprint from `render.yaml`, and set
-`GEMINI_API_KEY`, `GROQ_API_KEY`, `ALLOWED_ORIGINS` (for example `https://yourname.github.io`,
-with no path) and optionally `ADMIN_API_KEY` in the dashboard.
+| Dataset & Label | Mode | Routing | Completion | Multi-Task | Model Calls | Latency (med / p95) |
+| --- | --- | --- | --- | --- | --- | --- |
+| **50-message development set** (`data/eval_cases.json`, written with the system; `multi` re-verified after fixes: 50/50, 0 regressions) | `multi` | 50/50 (100%) | 50/50 (100%) | 8/8 (100%) | 111 Gemini, 1 Groq | 1.82s / 4.03s |
+| *(same 50-message development set)* | `single` | 48/50 (96%) | 46/50 (92%) | 6/8 (75%) | 68 Gemini, 2 Groq | 1.69s / 4.25s |
+| **12-message Claude-authored development set** (`data/heldout_cases.json`, originally held-out, later used for 2 fixes: 8 core + 4 unsupported-lang stretch) | `multi` | 7/8 core, 2/4 stretch | 7/8 core, 2/4 stretch | 3/3 (100%) | 30 Gemini, 0 Groq | 4.16s / 10.90s |
+| *(same 12-message development set)* | `single` | 7/8 core, 3/4 stretch | 7/8 core, 3/4 stretch | 3/3 (100%) | 19 Gemini, 0 Groq | 3.26s / 8.56s |
+| **6 fresh held-out messages** (`data/heldout2_cases.json`, 3 supported + 3 unsupported languages; `ho2-04` later moved to dev) | `multi` | 2/6 strict *(2/3 supported; 3/3 unsupported asked English lang question)* | 2/6 strict | — | 16 Gemini, 0 Groq | 3.46s / 7.95s |
+| *(same 6 fresh held-out messages)* | `single` | 3/6 strict *(3/3 supported; 3/3 unsupported asked English lang question)* | 3/6 strict | — | 11 Gemini, 0 Groq | 5.06s / 7.14s |
 
-**Frontend (GitHub Pages):** set your Render URL (`DEPLOYED_API_URL`) in `frontend/config.js`
-only after your Render service exists, then publish the `frontend/` folder with a Pages GitHub
-Actions workflow (not written yet).
-
-## Privacy
-Messages are sent to Google Gemini and Groq. The UI tells visitors not to enter personal
-information. The browser stores only a random session token.
+**Takeaway:** Multi-agent orchestration outperformed the single-agent baseline on the 50-message
+development set (`50/50` vs `46/50`, multi-task `8/8` vs `6/8`), but was **about equal on fresh
+cases**, while using **~1.5×–1.6× more model calls** (`112` vs `70` on the 50-case set; `30` vs
+`19` on the 12-case set; `16` vs `11` on the 6-case set). Do not read the 50/50 development-set
+score as a universal 100% guarantee on unseen inputs. Full logs and per-case failures are in
+`data/EVALUATION_RESULTS.md`, `data/EVALUATION_HELDOUT.md`, and `data/EVALUATION_HELDOUT2.md`.
 
 ## Limitations
-- **Free hosting loses data.** Render free services sleep after 15 idle minutes (about a minute
-  to wake) and lose local files on sleep, restart or redeploy
-  ([Render docs](https://render.com/docs/free)). The catalog is reseeded on startup; playlists,
-  profiles, usage counters and admin edits are lost. The daily AI cap therefore resets too, so
-  also set limits in your provider accounts.
-- **Catalog verification scope:** 101 of 102 songs are marked `verified=1` (1 remains `verified=0`:
-  `#98 The Life of Ram`). `verified=1` covers **only** title, artist
-  (composer for Tamil film songs), language, approximate duration and vocals; `bass`, `tempo` and
-  `mood` are subjective AI-assisted labels, not audio measurements. See `data/TO_VERIFY.md` and
-  `data/VERIFICATION_REPORT.md`.
-- Spanish and Tamil reply templates need a native-speaker check. Some notes, tag-based reasons
-  and profile text are English only.
-- Without embeddings, descriptive search matches English keywords only.
-- "No lyrics" and "do not substitute a missing song" rely on prompts. Free-text fields are short,
-  but not filtered. Any substitute is still visible in the preview.
-- Language detection is a word list with typo tolerance, and can miss unusual spellings.
-- Per-IP limits depend on `TRUSTED_PROXY_HOPS` matching the host; verify after deploying.
-- No login: losing the session token loses access to its playlists.
-- **One playlist per message (F2):** Mood can handle multiple tasks on one playlist per message,
-  but cannot edit two different playlists or open a saved playlist by name in one message.
-- **Tamil film songs list composer as artist (F6):** playback singers are not stored separately,
-  so searching for or blocking a Tamil playback singer by name is not supported yet.
+- **Small catalog:** 102 songs in SQLite (`41` English, `35` Spanish, `26` Tamil). No streaming
+  platform integration (Spotify/YouTube not used).
+- **`verified=1` scope:** 101 of 102 songs are `verified=1` (`#98 The Life of Ram` remains
+  `verified=0`). `verified=1` covers **only** title, artist (composer for Tamil film songs),
+  language, approximate duration, and vocals.
+- **Subjective audio tags:** `bass`, `tempo`, and `mood` are subjective AI-assisted labels, not
+  audio measurements.
+- **Tamil composer in `artist` (F6):** Tamil film songs store the music composer in `artist` rather
+  than playback singers, so searching or blocking a Tamil playback singer by name is not supported.
+- **One playlist per message (F2):** Mood handles multiple tasks on one playlist per turn, but does
+  not edit two playlists or open a saved playlist by name in a single message.
+- **Multilingual text not native-reviewed:** Spanish and Tamil reply templates in
+  `backend/messages.py` (and eval prompts) were written by AI and still need native-speaker review.
+- **Unsupported languages:** Requests in unsupported languages (e.g., Hindi, French, German) are not
+  refused; Mood replies in English and asks one clarifying question (English, Spanish, or Tamil).
+- **Free-tier quotas & hosting resets:** Burst traffic can hit free-tier provider `429` rate limits
+  (pacing at ~8s avoids this). On Render's free tier, services sleep after 15 idle minutes and wipe
+  local SQLite files on sleep/restart/redeploy (catalog reseeds from `data/seed.sql` +
+  `data/embeddings.sql`, while user playlists and daily caps reset).
