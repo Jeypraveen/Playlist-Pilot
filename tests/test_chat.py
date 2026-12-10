@@ -776,3 +776,27 @@ def test_pending_question_does_not_leak_across_playlists_or_survive_commands(cli
     assert client.chat("cancel", pid_b)["type"] == "nothing"
     client.llm.script(calls(call("ask_user", question="Another question is allowed now?")))
     assert client.chat("hmm", pid_b)["type"] == "question"
+
+
+def test_unsupported_language_prompts_forbid_refusal_and_allow_best_effort(client):
+    from backend.agents import PROMPTS, SHARED_RULES
+
+    for agent in ("supervisor", "solo"):
+        prompt = (SHARED_RULES + PROMPTS[agent]).lower()
+        assert "never refuse a music playlist request because of its language" in prompt
+        assert '"en" for english or any other language' in prompt
+
+    # Hindi (Devanagari) music request must not be refused; it asks a question in English.
+    client.llm.script(
+        delegate("curator"),
+        calls(call("search_catalog", query="rain romantic", limit=6)),
+        calls(
+            call(
+                "ask_user",
+                question="Which language would you like: English, Spanish, or Tamil?",
+            )
+        ),
+    )
+    res = client.chat("मुझे बारिश वाले रोमांटिक गाने चाहिए")
+    assert res["type"] == "question"
+    assert "English, Spanish, or Tamil" in res["reply"]
