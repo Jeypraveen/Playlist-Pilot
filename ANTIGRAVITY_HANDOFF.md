@@ -180,6 +180,18 @@ Scope: **Phase A only (backend only, plus moving the API URL in `frontend/app.js
     - `single`: **3/4** (`ho-xx-01` PASS; `ho-xx-03` PASS; `ho-xx-04` PASS as Tamil via `konchem`~`konjam`; `ho-xx-02` Hindi script refused).
     - Model calls (all 12): `multi` = 30 Gemini / 0 Groq; `single` = 19 Gemini / 0 Groq. Saved to `data/EVALUATION_HELDOUT.md`. No fixes applied yet.
 
+- **Stage A7c — Two Targeted Fixes, Fresh Held-Out Set 2 & 50-Case Regression Check:**
+  - `52b9efa` — **Fix 1:** Clarified in `SHARED_RULES`, `SUPERVISOR_TOOLS`, and `PROMPTS["solo"]` (`backend/agents.py`) that `refuse` is ONLY for non-music tasks/lyrics and never for unsupported-language music requests; added regression test in `tests/test_chat.py`.
+  - `63c8112` — **Fix 2:** Tightened `detect_language()` in `backend/messages.py` (clear Spanish/Tamil signals only, French/German/Devanagari markers return `"en"`, removed bare `[áéíóú]` trigger) and gated `reply_lang` in `backend/services.py` on `detect_language` so unsupported languages always reply in English; added regression test in `tests/test_safety.py`.
+  - `879dfc8` — Updated `data/EVALUATION_HELDOUT.md` and `ANTIGRAVITY_HANDOFF.md` to clarify the 12 cases were written by a separate AI (Claude) and are now development cases.
+  - `78ed720` — Added 6 fresh verbatim cases in `data/heldout2_cases.json`; ran both modes (`--delay 8`) with zero tuning and saved results to `data/EVALUATION_HELDOUT2.md`:
+    - `ho2-01..03` (Hindi, French, German): **0 refusals**, **all 3 replied in English** (0 Spanish replies); all 3 asked one clarifying language question (`type: question`) per R4 (`strict route` marked fail vs `create`).
+    - `ho2-05` (Spanish create) & `ho2-06` (refusal): **PASS** in both modes.
+    - `ho2-04` (`add Blinding Lights and Hukum` on Spanish playlist): **PASS** in `single` (`+2 -0`), **FAIL** in `multi` (`type: nothing`, Editor emitted `add_songs` + two `remove_songs`).
+    - Model calls: `multi` = 16 Gemini / 0 Groq (`3.46s` med / `7.95s` p95); `single` = 11 Gemini / 0 Groq (`5.06s` med / `7.14s` p95).
+  - **50-case `multi`-only regression re-run (`--mode multi --delay 8`):** **50/50 (100%)** routing, **50/50 (100%)** completion, **8/8 (100%)** multi-task, **0** fake songs, **0** unapproved changes, **0** AI errors, **0 cases changed** (`113` Gemini calls, `3.67s` med / `8.41s` p95).
+  - **Checks run:** `pytest -q`: **105 passed in 27.53s**; `ruff check .`: **All checks passed!**; `ruff format --check .`: **39 files already formatted**; `scan_secrets.py`: **No secrets found.**
+
 ---
 
 ## Next Stage (Paused — Awaiting User Instructions)
